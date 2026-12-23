@@ -1,0 +1,48 @@
+name: Version Check
+
+# A PR must bump the workspace version in Cargo.toml, unless it changes only documents.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version-bumped:
+    name: version bumped
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # need the base branch to read its version
+          persist-credentials: false
+      - name: Compare versions
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ -f Cargo.toml ] || fail "This PR has no Cargo.toml."
+          pr=$(bash release/version.sh .) || fail "The version of this PR is not valid. See the line above."
+
+          git rev-parse -q --verify "origin/$BASE_REF" >/dev/null || fail "Branch origin/$BASE_REF was not fetched."
+          # A base without Cargo.toml is the first code PR, so any version passes.
+          base=0.0.0
+          if git cat-file -e "origin/$BASE_REF:Cargo.toml" 2>/dev/null; then
+            git worktree add --quiet --detach "$RUNNER_TEMP/base" "origin/$BASE_REF"
+            base=$(bash release/version.sh "$RUNNER_TEMP/base") || fail "The version on $BASE_REF is not valid."
+          fi
+
+          echo "base=$base  pr=$pr"
+          if [ "$pr" = "$base" ] && [ "$(bash .github/code-changed.sh pull_request "$BASE_REF")" = code=false ]; then
+            echo "This PR changes only documents, so it needs no new version."
+            exit 0
+          fi
+          if [ "$pr" = "$base" ] || [ "$(printf '%s\n%s\n' "$base" "$pr" | sort -V | tail -n1)" != "$pr" ]; then
+            fail "Raise the version in Cargo.toml above $base (it is $pr)."
+          fi
