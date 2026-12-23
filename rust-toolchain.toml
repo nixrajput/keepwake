@@ -1,0 +1,5 @@
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+# For `cargo check --target` of the other two systems from any one machine.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
