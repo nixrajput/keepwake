@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A pull request that changes only documents skips the jobs below. `build` still reports.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # need the base branch to list the changed files
+          persist-credentials: false
+      - name: Test the script of the next step
+        run: bash .github/test-code-changed.sh
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: bash .github/code-changed.sh "$EVENT" "$BASE_REF" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: check (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup installs the toolchain that rust-toolchain.toml pins.
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  # The Linux tests that a plain `cargo test` leaves out, because they need these services.
+  linux-services:
+    name: Linux services and dependencies
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest # 26.04, the same version as the image of the container
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test with logind and desktop services
+        timeout-minutes: 20
+        run: |
+          program=$(cargo test --locked -p keepwake --lib --no-run --message-format=json |
+            jq -r 'select(.executable != null).executable')
+          bash .github/linux-services/run.sh "$program"
+      - name: Check dependencies
+        run: |
+          bash release/install-tool.sh cargo-deny x86_64-unknown-linux-gnu "$RUNNER_TEMP/deny"
+          "$RUNNER_TEMP/deny/cargo-deny" check # deny.toml lists the targets
+
+  # The one required check. It fails unless every job above passed, or was skipped for documents.
+  build:
+    name: build
+    needs: [changes, check, linux-services]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.check.result }} ${{ needs.linux-services.result }}
+        run: |
+          expected="success success success"
+          if [ "$CODE" = false ]; then expected="success skipped skipped"; fi
+          test "$RESULTS" = "$expected"

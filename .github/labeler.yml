@@ -1,0 +1,13 @@
+# .github/labeler.yml - path-based PR auto-labels (actions/labeler@v5 format).
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", "docs/**"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", ".githooks/**", "release/**"]
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ["**/Cargo.toml", "Cargo.lock", "deny.toml", "rust-toolchain.toml"]
+tests:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/*/tests/**"]

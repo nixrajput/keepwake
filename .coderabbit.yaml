@@ -1,0 +1,4 @@
+# Each crate holds a link to LICENSE for its package.
+reviews:
+  path_filters:
+    - "!crates/*/LICENSE"
