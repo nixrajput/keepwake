@@ -24,6 +24,8 @@ python3 bench/bench.py tray --tools TOOLS_DIR
 
 `bench.py` builds both programs with `cargo build --release`, takes their paths from cargo, waits up to 10 minutes for a quiet machine and then measures. It stops what it started on Ctrl+C, SIGTERM and SIGHUP (tested on macOS only). It cannot do that after `kill -9` of `bench.py` itself.
 
+`install.py` writes `installed.json` into `TOOLS_DIR` as its last step. The file holds the pins of `versions.json` and a hash of each program. `bench.py` records these pins. It does not start if the file is missing, if `versions.json` has other pins now, or if a program changed. Then run `install.py` again.
+
 A `cli` run takes about 35 minutes and a `tray` run about 11 minutes, without the build and the wait. These are estimates from the run counts and waits. The idle windows of 10 minutes each, three for `cli` and one for `tray`, take most of that time.
 
 Then give the gate all results folders. Run it at the commit that the runs measured:
@@ -55,6 +57,7 @@ keepwake must have no more idle wakeups and no more context switches than the OS
 
 ## Limits
 
+- The hash of wakepy and caffeine-ng covers their start script only, not their Python files.
 - A rival's clock stops at its first sleep block. keepwake's stops when it holds every block that its mode needs.
 - Linux desktop inhibitors and the Windows execution state name no process. The suite refuses to start a tool when one is already set. In the idle window only the first tool, keepwake, is checked alone.
 - On Linux and Windows, a tree whose threads change during the idle window is refused. A thread that starts and ends inside the window is not seen.

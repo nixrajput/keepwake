@@ -26,11 +26,16 @@ PINS = json.loads((Path(__file__).parent / "versions.json").read_text())
 OS = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[platform.system()]
 ARCH = {"arm64": "arm64", "aarch64": "arm64", "ARM64": "arm64", "x86_64": "x86_64", "AMD64": "x86_64"}[platform.machine()]
 EXE = ".exe" if OS == "windows" else ""
+MANIFEST = "installed.json"  # written last, so a folder with this file is complete
 
 
-def pinned():
+def pinned(pins=PINS):
     """The versions that a run records and the gate compares."""
-    return json.dumps({name: pin["version"] for name, pin in PINS.items()})
+    return json.dumps({name: pin["version"] for name, pin in pins.items()})
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def paths(root):
@@ -53,7 +58,7 @@ def download(pin, folder):
     path = folder / pin["url"].rsplit("/", 1)[1]
     if not path.exists():
         urllib.request.urlretrieve(pin["url"], path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = sha256(path)
     if digest != pin["sha256"]:
         sys.exit(f"install: {path} has sha256 {digest}, versions.json expects {pin['sha256']}. Delete it and check the pin.")
     return path
@@ -68,6 +73,7 @@ def main(root):
     downloads, tools = root / "downloads", paths(root)
     for folder in (downloads, root / "bin"):
         folder.mkdir(parents=True, exist_ok=True)
+    (root / MANIFEST).unlink(missing_ok=True)
 
     sh("cargo", "install", "keepawake", "--version", PINS["keepawake-rs"]["version"], "--locked",
        "--features", "bin", "--root", root / "cargo", env={**os.environ, "CARGO_TARGET_DIR": str(root / "cargo-target")})
@@ -108,12 +114,34 @@ def main(root):
     missing = [n for n in expected() if not paths(root)[n].exists()]
     if missing:
         sys.exit(f"install: not found after install: {', '.join(missing)}. See the output above.")
+    (root / MANIFEST).write_text(json.dumps({"pins": PINS, "programs": programs(root)}))
     print(f"installed into {root}")
 
 
 def expected():
     rival = {"macos": "keepingyouawake", "linux": "caffeine-ng", "windows": "powertoys-awake"}[OS]
     return ["keepawake-rs", "keepalive", "wakepy", rival]
+
+
+def programs(root):
+    found = paths(root)
+    return {name: sha256(found[name]) if found[name].is_file() else None for name in expected()}
+
+
+def installed(root):
+    """The versions that install.py put into this folder. Ends the run if they are not those of versions.json."""
+    again = f"Run: python3 bench/install.py {root}"
+    try:
+        manifest = json.loads((Path(root) / MANIFEST).read_text())
+        pins, hashes = manifest["pins"], manifest["programs"]
+    except (OSError, ValueError, KeyError, TypeError) as why:
+        sys.exit(f"bench: {root} is not a finished install: {type(why).__name__}: {why}. {again}")
+    if pins != PINS:
+        sys.exit(f"bench: {root} holds other versions than versions.json. {again}")
+    changed = [name for name, digest in programs(root).items() if digest is None or digest != hashes.get(name)]
+    if changed:
+        sys.exit(f"bench: changed or missing since the install: {', '.join(changed)}. {again}")
+    return pinned(pins)
 
 
 if __name__ == "__main__":

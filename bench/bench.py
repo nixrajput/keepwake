@@ -18,7 +18,6 @@ import argparse
 import contextlib
 import ctypes
 import datetime
-import hashlib
 import json
 import os
 import platform
@@ -34,7 +33,7 @@ from pathlib import Path
 
 import gate
 import install
-from install import EXE, OS
+from install import EXE, OS, sha256
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -454,10 +453,6 @@ def refuse_running_tray(parent=STATE_PARENT):
             sys.exit("bench: the keepwake tray app runs. Quit it, then start again.")
 
 
-def sha256(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 class Bench:
     def __init__(self, args, out, home):
         self.args, self.out, self.home = args, out, home
@@ -738,6 +733,7 @@ def main():
     subject = getattr(args, option)
     if subject and not Path(subject).is_file():
         parser.error(f"--{option} must name a built binary")
+    pins = install.installed(args.tools)
     if subject:
         binaries, built = {BINARIES[args.suite == "tray"]: Path(subject)}, "external"
     else:
@@ -756,7 +752,7 @@ def main():
     out = Out((args.out or HERE / "results" / f"{OS}-{args.suite}-{now:%Y%m%d-%H%M%S}").resolve())
     for key, value in (("os", OS), ("suite", args.suite), ("host", f"{platform.platform()} {platform.machine()}"),
                        ("started", f"{now:%Y-%m-%d %I:%M:%S %p %z}"), ("runs", args.runs),
-                       ("idle_secs", args.idle_secs), ("pins", install.pinned()), ("build", built),
+                       ("idle_secs", args.idle_secs), ("pins", pins), ("build", built),
                        ("commit", gate.head()), ("dirty", int(bool(changed))),
                        ("keepwake_args", args.keepwake_args), ("cpus", os.cpu_count()),
                        *((f"sha256_{name}", digest) for name, digest in hashes.items())):

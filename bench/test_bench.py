@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import time
@@ -17,6 +18,7 @@ from unittest import mock
 
 import bench
 import gate
+import install
 
 HERE = Path(__file__).resolve().parent
 MACOS = bench.OS == "macos"
@@ -362,6 +364,7 @@ class MainTest(unittest.TestCase):
         patched(self, bench, ROOT=self.root, load_per_cpu=lambda: 0.0, build_probe=lambda folder: ["probe"],
                 build=lambda: {"keepwake": self.binary}, refuse_running_session=lambda program: None,
                 refuse_running_tray=lambda: None)
+        patched(self, bench.install, installed=lambda root: f"pins of {root}")
         patched(self, bench.Bench, cli=lambda _: during())
         patched(self, gate, head=lambda: "abc")
         argv = ["bench.py", "cli", "--tools", str(self.root), "--out", str(out), *extra]
@@ -376,6 +379,7 @@ class MainTest(unittest.TestCase):
                 meta = self.run_main(*extra)
                 self.assertEqual((meta["build"], meta["dirty"], meta.get("complete")), (want, "0", "1"))
                 self.assertEqual(meta["sha256_keepwake"], bench.sha256(self.binary))
+                self.assertEqual(meta["pins"], f"pins of {self.root}")
 
     def test_uncommitted_source_is_recorded(self):
         (self.root / "crates/new.rs").write_text("")
@@ -383,6 +387,92 @@ class MainTest(unittest.TestCase):
 
     def test_a_binary_that_changes_during_the_run_does_not_complete(self):
         self.assertNotIn("complete", self.run_main(during=lambda: self.binary.write_text("two")))
+
+
+@unittest.skipUnless(POSIX, "the archive is the one for macOS and Linux")
+class InstallTest(unittest.TestCase):
+    """Only a finished install of the versions in versions.json can give a result."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "tools"
+        self.archive = Path(tmp.name) / "tool.tar.gz"
+        program = Path(tmp.name) / "keepalive"
+        program.write_text("keepalive")
+        with tarfile.open(self.archive, "w:gz") as t:
+            t.add(program, "keepalive")
+
+    def install(self, sh=None, **names):
+        def fake_sh(*command, **kwargs):
+            for name in install.expected():
+                path = install.paths(self.root)[name]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+
+        names = {"download": lambda pin, folder: self.archive, **names}
+        with mock.patch.multiple(install, sh=sh or fake_sh, **names), contextlib.redirect_stdout(io.StringIO()):
+            install.main(self.root)
+
+    def refusal(self):
+        with self.assertRaises(SystemExit) as refused:
+            install.installed(self.root)
+        self.assertIn("bench/install.py", str(refused.exception))
+        return str(refused.exception)
+
+    def test_a_finished_install_gives_its_versions(self):
+        self.install()
+        self.assertEqual(install.installed(self.root), install.pinned())
+
+    def test_a_folder_without_a_usable_manifest_is_refused(self):
+        self.install()
+        manifest = self.root / install.MANIFEST
+        for text in ("", "[]", "{}"):
+            with self.subTest(text):
+                manifest.write_text(text)
+                self.assertIn("not a finished install", self.refusal())
+        manifest.unlink()
+        self.assertIn("not a finished install", self.refusal())
+
+    def test_other_versions_are_refused(self):
+        self.install()
+        newer = {**install.PINS, "wakepy": {**install.PINS["wakepy"], "version": "9.9.9"}}
+        with mock.patch.object(install, "PINS", newer):
+            self.assertIn("other versions", self.refusal())
+
+    def test_a_changed_or_missing_program_is_refused(self):
+        for name in install.expected():
+            for change in (lambda path: path.write_text("updated itself"), Path.unlink):
+                with self.subTest(name):
+                    self.install()
+                    change(install.paths(self.root)[name])
+                    self.assertIn(f"since the install: {name}.", self.refusal())
+
+    def test_an_install_that_fails_leaves_no_manifest(self):
+        def broken(*command, **kwargs):
+            raise subprocess.CalledProcessError(1, command)
+
+        self.install()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.install(sh=broken)
+        self.assertIn("not a finished install", self.refusal())
+
+    def test_a_wrong_checksum_leaves_no_manifest(self):
+        self.install()
+        pin = install.PINS["keepalive"][f"{install.OS}-{install.ARCH}"]
+        (self.root / "downloads" / pin["url"].rsplit("/", 1)[1]).write_text("not the archive")
+        with self.assertRaisesRegex(SystemExit, "has sha256"):
+            self.install(download=install.download)
+        self.assertIn("not a finished install", self.refusal())
+
+    def test_a_run_does_not_start_without_an_install(self):
+        self.root.mkdir()
+        built = mock.Mock(side_effect=AssertionError("the run started"))
+        for suite in ("cli", "tray"):
+            with self.subTest(suite), mock.patch.object(bench, "build", built), \
+                    mock.patch.object(sys, "argv", ["bench.py", suite, "--tools", str(self.root)]), \
+                    self.assertRaisesRegex(SystemExit, "not a finished install"):
+                bench.main()
 
 
 class BuildTest(unittest.TestCase):
