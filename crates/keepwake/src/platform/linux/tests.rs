@@ -472,9 +472,11 @@ fn copy_of_this_program(tmp: &TempDir, name: &str) -> PathBuf {
 #[test]
 fn watch_waits_for_every_process_with_the_name() {
     let tmp = TempDir::new();
-    let exe = copy_of_this_program(&tmp, "zz-two");
+    // The watch sees every process on this computer, so a second test run needs another name.
+    let name = format!("zz-two-{}", std::process::id());
+    let exe = copy_of_this_program(&tmp, &name);
     let (first, second) = (sleeper(Some(&exe)), sleeper(Some(&exe)));
-    let watch = ProcessWatch::new(&ProcessTarget::Name("zz-two".into())).unwrap();
+    let watch = ProcessWatch::new(&ProcessTarget::Name(name)).unwrap();
     let mut waiter = Waiter::bind(&tmp.0, Some(watch), None).unwrap();
     end(first);
     assert!(is_timeout(
@@ -500,15 +502,16 @@ fn watch_waits_for_every_process_with_the_name() {
 #[test]
 fn watch_matches_a_long_name_exactly() {
     let tmp = TempDir::new();
-    let exe = copy_of_this_program(&tmp, "zz-a-name-over-fifteen");
+    let name = format!("zz-a-name-over-fifteen-{}", std::process::id());
+    let exe = copy_of_this_program(&tmp, &name);
     let child = sleeper(Some(&exe));
     let find = |name: &str| ProcessWatch::new(&ProcessTarget::Name(name.into())).is_ok();
-    assert!(find("zz-a-name-over-fifteen"));
-    assert!(!find("zz-a-name-over-fifteen-bytes"));
+    assert!(find(&name));
+    assert!(!find(&format!("{name}-bytes")));
     assert!(!find("zz-a-name"));
     // An update can replace the file of a running program.
     fs::remove_file(exe).unwrap();
-    assert!(find("zz-a-name-over-fifteen"));
+    assert!(find(&name));
     end(child);
 }
 
