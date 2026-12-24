@@ -160,24 +160,30 @@ fn a_session_keeps_the_cleaner_of_old_files_out() {
     soon(|| folder.try_lock().is_ok());
 }
 
+const FULL_DIR: &str = "KEEPWAKE_TEST_FULL_DIR";
+
 #[test]
 #[ignore = "runs as the child of lock_works_without_room_for_the_number"]
 fn child_locks_without_room() {
-    let tmp = TempDir::new();
-    assert!(fs::write(tmp.0.join("other"), "1").is_err());
-    let held = lock(&tmp.0).unwrap();
-    assert!(held.is_some() && lock(&tmp.0).unwrap().is_none());
-    assert_eq!(lock_holder(&tmp.0), None);
+    let dir = PathBuf::from(std::env::var_os(FULL_DIR).unwrap());
+    assert!(fs::write(dir.join("other"), "1").is_err());
+    let held = lock(&dir).unwrap();
+    assert!(held.is_some() && lock(&dir).unwrap().is_none());
+    assert_eq!(lock_holder(&dir), None);
 }
 
 #[test]
 fn lock_works_without_room_for_the_number() {
+    let tmp = TempDir::new();
+    // The number of an old session must not count for the new one.
+    tmp.file("lock", "4294967295\n");
     // With this limit, every write to a file fails, as on a full disk.
     let script = "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\"";
     let out = Command::new("sh")
         .args(["-c", script])
         .arg(std::env::current_exe().unwrap())
         .args(child_args("child_locks_without_room"))
+        .env(FULL_DIR, &tmp.0)
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
@@ -216,6 +222,8 @@ fn lock_holder_is_the_process_that_holds_the_lock() {
     });
     assert!(lock(&tmp.0).unwrap().is_none());
     assert_eq!(lock_holder(&tmp.0), Some(std::process::id()));
+    tmp.file("lock", "12");
+    assert_eq!(lock_holder(&tmp.0), None, "a part of a number");
     drop(held);
     soon(|| lock_holder(&tmp.0).is_none());
 }

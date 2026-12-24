@@ -252,10 +252,10 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     match file.try_lock() {
         Ok(()) => {
             let _ = fs::remove_file(dir.join(SOCKET_FILE));
+            // The number of an old session must never count for this one.
+            file.set_len(0)?;
             // Only messages use the number, so a full disk must not prevent the lock.
-            let _ = file
-                .set_len(0)
-                .and_then(|()| writeln!(&file, "{}", std::process::id()));
+            let _ = writeln!(&file, "{}", std::process::id());
             Ok(Some(Lock { _file: file }))
         }
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -276,7 +276,8 @@ pub fn lock_holder(dir: &Path) -> Option<u32> {
     }
     let mut text = String::new();
     file.take(PID_TEXT_MAX).read_to_string(&mut text).ok()?;
-    text.trim_end().parse().ok()
+    // Without its line end, the number is not complete.
+    text.strip_suffix('\n')?.parse().ok()
 }
 
 struct Kqueue(OwnedFd);
@@ -857,6 +858,8 @@ mod tests {
             held.is_some()
         });
         assert_eq!(lock_holder(&dir.0), Some(std::process::id()));
+        fs::write(dir.0.join(LOCK_FILE), "12").unwrap();
+        assert_eq!(lock_holder(&dir.0), None, "a part of a number");
         drop(held);
         soon(|| lock_holder(&dir.0).is_none());
     }

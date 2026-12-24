@@ -102,10 +102,10 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     if !try_lock(&file)? {
         return Ok(None);
     }
+    // The number of an old session must never count for this one.
+    file.set_len(0)?;
     // Only for messages, so a full disk must not stop a session, or the command that ends it.
-    let _ = file
-        .set_len(0)
-        .and_then(|()| writeln!(file, "{}", std::process::id()));
+    let _ = writeln!(file, "{}", std::process::id());
     Ok(Some(Lock { _file: file }))
 }
 

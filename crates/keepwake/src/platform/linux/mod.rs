@@ -1,9 +1,9 @@
 use std::ffi::{OsString, c_char, c_int, c_long};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
-use std::io;
+use std::io::{self, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::RawFd;
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -147,9 +147,10 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     match file.try_lock() {
         Ok(()) => {
             let _ = fs::remove_file(dir.join(SOCKET));
-            // The fixed width overwrites every digit of an older number. The lock works without the number,
-            // so a full disk must not stop the session.
-            let _ = file.write_all_at(format!("{:<10}\n", std::process::id()).as_bytes(), 0);
+            // The number of an old session must never count for this one.
+            file.set_len(0)?;
+            // The lock works without the number, so a full disk must not stop the session.
+            let _ = writeln!(&file, "{}", std::process::id());
             Ok(Some(Lock {
                 _file: file,
                 _folder: folder,
@@ -167,7 +168,11 @@ pub fn lock_holder(dir: &Path) -> Option<u32> {
         .open(dir.join(LOCK))
         .ok()?;
     match file.try_lock_shared() {
-        Err(TryLockError::WouldBlock) => io::read_to_string(file).ok()?.trim().parse().ok(),
+        // Without its line end, the number is not complete.
+        Err(TryLockError::WouldBlock) => {
+            let text = io::read_to_string(file).ok()?;
+            text.strip_suffix('\n')?.parse().ok()
+        }
         // The lock is free, so the number is from an old session.
         _ => None,
     }
