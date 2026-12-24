@@ -96,25 +96,26 @@ static void connect_buses(void) {
     if (sd_bus_open_user(&user_bus) < 0) user_bus = NULL;
 }
 
-static int desktop_flag(const char *name, const char *path, const char *member, int gnome) {
+static int desktop_flag(const char *name, const char *path, const char *interface, const char *member, int gnome) {
     sd_bus_message *reply = NULL;
     int value = 0, r;
     connect_buses();
     if (!user_bus) return 0;
-    r = gnome ? sd_bus_call_method(user_bus, name, path, name, member, NULL, &reply, "u", 4u | 8u)
-              : sd_bus_call_method(user_bus, name, path, name, member, NULL, &reply, "");
+    r = gnome ? sd_bus_call_method(user_bus, name, path, interface, member, NULL, &reply, "u", 4u | 8u)
+              : sd_bus_call_method(user_bus, name, path, interface, member, NULL, &reply, "");
     if (r >= 0 && sd_bus_message_read(reply, "b", &value) < 0) value = 0;
     sd_bus_message_unref(reply);
     return value;
 }
 
 static int gnome_flag(void) {
-    return desktop_flag("org.gnome.SessionManager", "/org/gnome/SessionManager", "IsInhibited", 1);
+    return desktop_flag("org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
+                        "IsInhibited", 1);
 }
 
 static int pm_flag(void) {
-    return desktop_flag("org.freedesktop.PowerManagement.Inhibit", "/org/freedesktop/PowerManagement/Inhibit",
-                        "HasInhibit", 0);
+    return desktop_flag("org.freedesktop.PowerManagement", "/org/freedesktop/PowerManagement/Inhibit",
+                        "org.freedesktop.PowerManagement.Inhibit", "HasInhibit", 0);
 }
 
 // Desktop inhibitors name no pid, so the machine must hold none before a tool starts.

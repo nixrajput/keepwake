@@ -442,11 +442,11 @@ class LogindTest(unittest.TestCase):
         subprocess.run(["cc", "-DFAKE_LOGIND", "-I", str(fake), str(HERE / "probe.c"), str(fake / "sd-bus.c"),
                         "-o", cls.probe], check=True)
 
-    def run_probe(self, *args, locks=""):
+    def run_probe(self, *args, locks="", **env):
         path = Path(self.tmp.name) / f"locks-{time.monotonic_ns()}"
         path.write_text(locks)
         command = [a.replace("LOCKS", str(path)) for a in args]
-        return subprocess.run([self.probe, *command], env={**os.environ, "FAKE_LOCKS": str(path)},
+        return subprocess.run([self.probe, *command], env={**os.environ, "FAKE_LOCKS": str(path), **env},
                               capture_output=True, text=True, timeout=30).stdout.split()
 
     def dead_pid(self):
@@ -458,6 +458,12 @@ class LogindTest(unittest.TestCase):
         mine = os.getpid()
         self.assertEqual(self.run_probe("held", str(os.getpgrp()), locks=f"sleep:idle {mine}\n"), ["held=3"])
         self.assertEqual(self.run_probe("held", str(os.getpgrp()), locks=f"idle {mine}\n"), ["held=2"])
+
+    def test_each_desktop_service_is_asked_by_its_own_name(self):
+        for service in ("org.gnome.SessionManager", "org.freedesktop.PowerManagement"):
+            with self.subTest(service):
+                self.assertEqual(self.run_probe("held", "0", FAKE_DESKTOP=service), [f"held={bench.DESKTOP}"])
+        self.assertEqual(self.run_probe("held", "0", FAKE_DESKTOP="another service"), ["held=0"])
 
     def test_a_lock_of_a_dead_process_is_reported(self):
         locks = f"sleep:idle {self.dead_pid()}\n"
