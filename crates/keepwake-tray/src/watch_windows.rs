@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use keepwake::session;
 
+use crate::app;
 use crate::sync::SYNC;
 use crate::watch::{Watched, nearest};
 
@@ -75,7 +76,7 @@ pub fn wait(watched: &Watched, ready: impl FnOnce()) -> io::Result<()> {
     handles.extend(resumed());
     ready();
     // A starting session opens its pipe after its last change of a file.
-    let starting = watched.session.is_some() && matches!(session::status(), Ok(None));
+    let starting = app::session_runs() && matches!(session::status(), Ok(None));
     let limit = if starting {
         SYNC.as_millis() as u32
     } else {

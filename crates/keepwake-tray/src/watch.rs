@@ -278,7 +278,7 @@ mod tests {
             return;
         }
         let dir = keepwake::platform::state_dir().unwrap();
-        // The core cleans up after a session that died, once.
+        // The socket of a session that died.
         drop(UnixListener::bind(dir.join("ctl.sock")).unwrap());
         let mut app = quiet_app();
         let (sender, told) = mpsc::channel();

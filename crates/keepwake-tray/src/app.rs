@@ -371,8 +371,10 @@ fn restore_if(
 }
 
 /// Whether a process holds the session lock. It needs no answer from the session.
-fn session_runs() -> bool {
-    platform::state_dir().is_ok_and(|dir| platform::lock_holder(&dir).is_some())
+pub fn session_runs() -> bool {
+    platform::state_dir()
+        .and_then(|dir| platform::lock_is_free(&dir))
+        .is_ok_and(|free| !free)
 }
 
 /// Runs off the UI thread.
@@ -917,6 +919,20 @@ pub mod tests {
         app.save(|s| s.lid_min_battery = 40);
         let saved = Settings::load().unwrap();
         assert_eq!((saved.display, saved.lid_min_battery), (true, 40));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_lock_without_a_number_is_a_session() {
+        if in_temp_home() {
+            return;
+        }
+        assert!(!session_runs());
+        let dir = platform::state_dir().unwrap();
+        let _lock = platform::lock(&dir).unwrap().unwrap();
+        assert!(session_runs());
+        std::fs::write(dir.join("lock"), "").unwrap();
+        assert!(session_runs());
     }
 
     #[test]

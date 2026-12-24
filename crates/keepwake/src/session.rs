@@ -548,12 +548,7 @@ fn unless_running<T>(
 ) -> Result<T, StartError> {
     let deadline = Instant::now() + LOCK_PATIENCE;
     loop {
-        let result = attempt().map_err(|e| {
-            StartError::Runtime(format!(
-                "Cannot use the lock file in {}: {e}.",
-                show_path(dir)
-            ))
-        })?;
+        let result = attempt().map_err(|e| StartError::Runtime(lock_error(dir, &e)))?;
         if let Some(value) = result {
             return Ok(value);
         }
@@ -567,6 +562,10 @@ fn unless_running<T>(
 
 fn state_dir() -> Result<PathBuf, String> {
     computer::state_dir().map_err(|e| format!("Cannot use the state folder: {e}"))
+}
+
+fn lock_error(dir: &Path, e: &io::Error) -> String {
+    format!("Cannot use the lock file in {}: {e}.", show_path(dir))
 }
 
 fn lock_is_free(dir: &Path) -> bool {
@@ -653,7 +652,7 @@ pub fn last_early_end() -> Result<Option<EarlyEnd>, String> {
     let dir = state_dir()?;
     Ok(early_end::load(&dir)
         // The report of a session that still runs is not true yet.
-        .filter(|end| end.cause != Cause::Killed || platform::lock_holder(&dir).is_none()))
+        .filter(|end| end.cause != Cause::Killed || lock_is_free(&dir)))
 }
 
 fn kill_command(pid: u32) -> String {
@@ -678,15 +677,11 @@ pub fn stop() -> Result<Option<u32>, String> {
             Ok(None) => {}
         }
         // The lock without a socket: a session starts or ends, or another command looks at the lock.
-        let Some(pid) = platform::lock_holder(&dir) else {
+        if platform::lock_is_free(&dir).map_err(|e| lock_error(&dir, &e))? {
             return Ok(None);
-        };
+        }
         if Instant::now() >= deadline {
-            return Err(format!(
-                "A session (process {pid}) is still starting or ending. Try again, or end it with \
-                 '{}'.",
-                kill_command(pid)
-            ));
+            return Err(still_busy(platform::lock_holder(&dir)));
         }
         thread::sleep(EXIT_POLL);
     };
@@ -719,6 +714,16 @@ pub fn stop() -> Result<Option<u32>, String> {
         return Err(lid_not_back(false).into());
     }
     Ok(pid)
+}
+
+fn still_busy(pid: Option<u32>) -> String {
+    match pid {
+        Some(pid) => format!(
+            "A session (process {pid}) is still starting or ending. Try again, or end it with '{}'.",
+            kill_command(pid)
+        ),
+        None => "A session is still starting or ending. Try again.".into(),
+    }
 }
 
 /// True if a lid guard runs that the given session of this user does not need.
@@ -1337,21 +1342,70 @@ pub(crate) mod tests {
         let _lock = platform::lock(&dir.0).unwrap().unwrap();
         let mut waiter = Waiter::bind(&dir.0, None, None).unwrap();
         let mut status = options(Limit::For(60)).status(std::process::id(), clock::now());
-        let next = thread::spawn({
-            let dir = dir.0.clone();
-            move || {
+        let done = std::sync::atomic::AtomicBool::new(false);
+        thread::scope(|scope| {
+            let next = scope.spawn(|| {
                 let mut stopped = false;
-                let end = clock::after(Duration::from_secs(1));
-                while let Ok(Event::Request(mut client)) = waiter.wait(end) {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let Ok(Event::Request(mut client)) = waiter.wait(clock::after(EXIT_POLL))
+                    else {
+                        continue;
+                    };
                     stopped |= serve(&mut client, &status, false);
                     status.pid = NEXT_PID;
-                    std::fs::write(dir.join("lock"), format!("{NEXT_PID}\n")).unwrap();
+                    std::fs::write(dir.0.join("lock"), format!("{NEXT_PID}\n")).unwrap();
                 }
                 stopped
+            });
+            let result = stop();
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(result, Ok(Some(std::process::id())));
+            assert!(!next.join().unwrap(), "the next session was stopped");
+        });
+    }
+
+    /// A session empties the lock file before it writes its PID, and a full disk can refuse the PID.
+    #[cfg(unix)]
+    #[test]
+    fn a_held_lock_without_a_pid_is_a_session() {
+        let dir = TempDir::new("nopid");
+        computer::set(computer::Fake {
+            dir: dir.0.clone(),
+            ..Default::default()
+        });
+        let lock = platform::lock(&dir.0).unwrap().unwrap();
+        std::fs::write(dir.0.join("lock"), "").unwrap();
+        early_end::save(
+            &dir.0,
+            &EarlyEnd {
+                at: START,
+                cause: Cause::Killed,
+            },
+        )
+        .unwrap();
+        assert_eq!(last_early_end(), Ok(None), "the session still runs");
+        let error = start_background(&options(Limit::For(1))).unwrap_err();
+        assert_eq!(error, StartError::AlreadyRunning(None, None));
+
+        // The session opens its socket only after `stop` has looked.
+        let running = options(Limit::For(60)).status(std::process::id(), clock::now());
+        let session = thread::spawn({
+            let dir = dir.0.clone();
+            move || {
+                thread::sleep(LOCK_PATIENCE);
+                let mut waiter = Waiter::bind(&dir, None, None).unwrap();
+                while let Ok(Event::Request(mut client)) = waiter.wait(None) {
+                    if serve(&mut client, &running, false) {
+                        break;
+                    }
+                }
+                drop((waiter, lock));
             }
         });
         assert_eq!(stop(), Ok(Some(std::process::id())));
-        assert!(!next.join().unwrap(), "the next session was stopped");
+        session.join().unwrap();
+        assert!(wait_until(LID_TIMEOUT, || stop() == Ok(None)));
+        assert!(last_early_end().unwrap().is_some());
     }
 
     /// A full disk can refuse every change of the lock file, and so do these permissions.
@@ -1404,6 +1458,8 @@ pub(crate) mod tests {
         assert!(how_to_end(&dir.0, Some(me)).contains(&kill_command(me)));
         assert_eq!(how_to_end(&dir.0, Some(NEXT_PID)), "Try again.");
         assert_eq!(how_to_end(&dir.0, None), "Try again.");
+        assert!(still_busy(Some(me)).contains(&kill_command(me)));
+        assert!(!still_busy(None).contains("process"));
     }
 
     #[cfg(unix)]
