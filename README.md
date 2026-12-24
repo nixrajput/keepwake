@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/nixrajput/keepwake/main/assets/logo.svg" width="96" alt="keepwake" />
+</p>
+
 <h1 align="center">keepwake</h1>
 
 <p align="center">Walk away. The work keeps running.</p>
@@ -11,7 +15,7 @@
 </p>
 
 <p align="center">
-  <b>3 systems</b> &nbsp;·&nbsp; <b>one command line</b> &nbsp;·&nbsp; <b>every session ends</b> &nbsp;·&nbsp; <b>no network code</b>
+  <b>3 systems</b> &nbsp;·&nbsp; <b>command line and tray</b> &nbsp;·&nbsp; <b>every session ends</b> &nbsp;·&nbsp; <b>no network code</b>
 </p>
 
 <p align="center">
@@ -58,7 +62,7 @@
 
 keepwake is a free, open-source tool that keeps a computer awake while you are away, so that agents, builds and downloads continue. The screen can still lock and turn off.
 
-- One command line program for macOS, Linux and Windows: `keepwake`.
+- Two programs for macOS, Linux and Windows: `keepwake` (command line) and `keepwake-tray` (a tray menu and a settings window).
 - It calls the operating system directly. It does not run or wrap another keep-awake program.
 - Every session has an end: a time, a duration or a process. There is no unlimited mode.
 - A session runs in the foreground or in the background.
@@ -103,7 +107,9 @@ cd keepwake
 cargo build --release --locked
 ```
 
-The program is then in `target/release`. Your terminal does not find it there yet. Run this in the folder `keepwake`. It applies to this terminal only:
+The two programs are then in `target/release`. Keep them in the same folder, because each one starts the other.
+
+Your terminal does not find them there yet. Run this in the folder `keepwake`. It applies to this terminal only:
 
 ```sh
 export PATH="$PWD/target/release:$PATH"            # macOS and Linux
@@ -139,6 +145,7 @@ keepwake start --until <time>        18:00, 6pm, 6:30pm
 keepwake start --while <pid|name>    until that process, or every process with that name, exits
 keepwake status
 keepwake stop
+keepwake tray                        start keepwake-tray from the same folder
 keepwake completions <shell>         bash, zsh, fish, powershell
 keepwake help [command] | --help | --version
 ```
@@ -184,7 +191,7 @@ Options of `start`:
 
 ## Settings
 
-Write the file yourself, one `key = value` per line. Without a file, the defaults apply. An unknown key or a value out of range is an error.
+The settings window of the tray app changes these values. You can also write the file yourself, one `key = value` per line. Without a file, the defaults apply. An unknown key or a value out of range is an error.
 
 | Key | Values | Default | Effect |
 | --- | --- | --- | --- |
@@ -234,12 +241,23 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 
 - keepwake needs systemd-logind.
 - **Over SSH, a normal user cannot start a session.** The system refuses the request by default. An administrator can allow it with a polkit rule, shown below.
+- **GNOME shows no tray icon without the AppIndicator extension.** Without it, `keepwake tray` opens the settings window instead.
 - `start`, `status` and `stop` find the same session from a desktop, SSH, cron, `su` and `sudo -u`. Its folder is `/var/tmp/keepwake-<user id>`. If another user made a folder with that name first, keepwake refuses to start and says so.
 - A session that runs with a private `/var/tmp`, such as a service with `PrivateTmp=yes` or a login with `pam_namespace`, is found only from inside that service or login.
 - keepwake also asks the desktop to stay awake. If no desktop service runs at the start, or the desktop drops the request, `status` says so in a `desktop:` line. Until the desktop has the request, it can put the computer to sleep or turn off the screen. keepwake asks again when the service starts, or within about a minute after the desktop session itself starts.
 - `--display` needs a desktop that offers a screen saver or session service. Without one, `start` fails.
 - On Linux, the computer can still go to sleep during a session if you, or a program that runs as you, ask for it: systemd 255, for example, ignores keepwake's sleep lock for requests from the same user.
+- The tray menu can show that a session still runs up to a minute after it hangs, if the menu is open for more than 11 minutes, or if the desktop does not tell keepwake that the menu opened.
 - A desktop can handle the lid itself. `--lid` may then have no effect.
+
+The application menu shows keepwake after you copy two files. Run this in the folder `assets/linux` of your clone.
+
+```sh
+install -Dm644 keepwake.desktop ~/.local/share/applications/keepwake.desktop
+install -Dm644 keepwake.png ~/.local/share/icons/hicolor/256x256/apps/keepwake.png
+```
+
+The menu finds `keepwake-tray` only if its folder is in the `PATH` of your desktop session.
 
 To allow a user over SSH, save this as `/etc/polkit-1/rules.d/50-keepwake.rules` and replace `NAME`. The second action is for `--lid`.
 
@@ -276,7 +294,7 @@ Use it when a computer must finish work while you are away: a coding agent, a lo
 - **[PowerToys Awake](https://learn.microsoft.com/windows/powertoys/awake)** is part of Microsoft PowerToys for Windows. It can keep the computer awake with no end, for an interval, until a date or with a process. Use it if you already run PowerToys and use only Windows.
 - **[caffeine-ng](https://codeberg.org/WhyNotHugo/caffeine-ng)** is a Linux tray program that can also act when an application is full screen. keepwake does not watch for full screen.
 
-**keepwake** is for one set of commands and a lid option on macOS, Linux and Windows, where every session ends.
+**keepwake** is for one set of commands, a tray and a lid option on macOS, Linux and Windows, where every session ends.
 
 ## FAQ
 
