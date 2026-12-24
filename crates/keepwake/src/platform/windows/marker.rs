@@ -13,6 +13,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use super::pure::{Saved, marker_line, parse_marker};
 use super::security::{Descriptor, check, wide};
+use crate::duration::show_path;
 
 const FOLDER: &str = "keepwake";
 const FILE: &str = "lid-restore";
@@ -58,8 +59,8 @@ impl Marker {
         };
         let plans = parse_marker(&text).ok_or_else(|| {
             format!(
-                "{} is damaged. Check the lid setting in the Windows power options, then delete this file.",
-                marker.path.display()
+                "{} is damaged or too large. Check the lid setting in the Windows power options, then delete this file.",
+                show_path(&marker.path)
             )
         })?;
         Ok((marker, plans))
@@ -93,11 +94,11 @@ impl Marker {
             return format!(
                 "Windows does not let this account {action} {}. Ask an administrator to check the lid \
                  setting in the Windows power options and then delete the folder {}.",
-                self.path.display(),
-                folder.display()
+                show_path(&self.path),
+                show_path(folder)
             );
         }
-        format!("Cannot {action} {}: {e}.", self.path.display())
+        format!("Cannot {action} {}: {e}.", show_path(&self.path))
     }
 
     fn open_file(&self, new: bool) -> io::Result<File> {

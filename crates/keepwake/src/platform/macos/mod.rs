@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::{Event, ProcessTarget, REPLY_TIMEOUT, signals};
 use crate::clock;
-use crate::duration::show;
+use crate::duration::{show, show_path};
 use crate::protocol::MAX_LINE;
 
 mod cf;
@@ -228,13 +228,13 @@ pub fn state_dir() -> io::Result<PathBuf> {
     if !meta.is_dir() || meta.uid() != uid() {
         return Err(io::Error::other(format!(
             "{} is not a folder that you own. Move it away, then try again.",
-            dir.display()
+            show_path(&dir)
         )));
     }
     if meta.mode() & 0o077 != 0 {
         return Err(io::Error::other(format!(
             "Other users can open {0}. Run: chmod 700 '{0}'",
-            dir.display()
+            show_path(&dir)
         )));
     }
     Ok(dir)

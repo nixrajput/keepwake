@@ -14,6 +14,7 @@ use super::guard::{
     ERROR_PREFIX, LOCK, MARKER_DIR, READY, RESTORE_TIMEOUT, RESTORED, effective_uid,
 };
 use super::{O_NOFOLLOW, SIGTSTP, ignore_stop_signals};
+use crate::duration::show_path;
 use crate::platform::{GUARD_STOPPED, LID_NOT_BACK};
 
 /// `spawn_detached` puts the two guard pipes on these numbers in the detached session.
@@ -467,7 +468,7 @@ fn wait_readable(fd: BorrowedFd, deadline: Instant) -> io::Result<()> {
 fn refuse_replaceable(exe: &Path) -> Result<(), String> {
     for path in exe.ancestors() {
         let meta = fs::symlink_metadata(path)
-            .map_err(|e| format!("Cannot check {}: {e}.", path.display()))?;
+            .map_err(|e| format!("Cannot check {}: {e}.", show_path(path)))?;
         let mode = meta.mode();
         let writable = mode & WORLD_WRITE != 0
             || mode & GROUP_WRITE != 0 && !ADMIN_GROUPS.contains(&meta.gid());
@@ -477,8 +478,8 @@ fn refuse_replaceable(exe: &Path) -> Result<(), String> {
             return Err(format!(
                 "keepwake does not run as root from {}, because another user can change {}. \
                  Move keepwake to a folder that only you can change.",
-                exe.display(),
-                path.display()
+                show_path(exe),
+                show_path(path)
             ));
         }
     }

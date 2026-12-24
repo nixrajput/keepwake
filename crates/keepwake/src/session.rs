@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::args::HOLD;
 use crate::clock;
-use crate::duration;
+use crate::duration::{self, show_path};
 use crate::early_end::{self, Cause, EarlyEnd};
 use crate::platform::{
     self, Battery, Child, Conn, Event, LidBlock, ProcessTarget, ProcessWatch, Waiter,
@@ -277,7 +277,7 @@ fn hold(
     let mut waiter = Waiter::bind(&dir, watch, lid.as_ref()).map_err(|e| {
         StartError::Runtime(format!(
             "Cannot wait for the end or for commands in {}: {e}.",
-            dir.display()
+            show_path(&dir)
         ))
     })?;
 
@@ -286,7 +286,7 @@ fn hold(
     early_end::delete(&dir).map_err(|e| {
         StartError::Runtime(format!(
             "Cannot delete the report of the last session in {}: {e}.",
-            dir.display()
+            show_path(&dir)
         ))
     })?;
     let mut status = options.status(std::process::id(), clock::now());
@@ -556,7 +556,7 @@ fn lock(dir: &Path) -> Result<Option<platform::Lock>, StartError> {
     platform::lock(dir).map_err(|e| {
         StartError::Runtime(format!(
             "Cannot use the lock file in {}: {e}.",
-            dir.display()
+            show_path(dir)
         ))
     })
 }
