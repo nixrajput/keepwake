@@ -5,7 +5,7 @@ pub const MAX_LINE: usize = 64;
 pub const REPLY_OK: &str = "ok\n";
 /// The reply to `desktop` while the desktop does not hold the request.
 pub const REPLY_LOST: &str = "lost\n";
-/// The reply to anything that is not a request.
+/// The reply to anything that is not a request for this session.
 pub const REPLY_ERROR: &str = "error\n";
 
 const VERSION: &str = "1";
@@ -13,7 +13,9 @@ const VERSION: &str = "1";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     Status,
-    Stop,
+    /// Ends the session with this PID, or any session. Another session replies `REPLY_ERROR` and goes on,
+    /// and so does a session of a version without the PID.
+    Stop(Option<u32>),
     /// Asks if the desktop holds the request. A session of a version without it replies `REPLY_ERROR`.
     Desktop,
 }
@@ -49,18 +51,22 @@ pub struct Status {
 }
 
 impl Request {
-    pub fn line(self) -> &'static str {
+    pub fn line(self) -> String {
         match self {
-            Self::Status => "status\n",
-            Self::Stop => "stop\n",
-            Self::Desktop => "desktop\n",
+            Self::Status => "status\n".into(),
+            Self::Stop(None) => "stop\n".into(),
+            Self::Stop(Some(pid)) => format!("stop {pid}\n"),
+            Self::Desktop => "desktop\n".into(),
         }
     }
 
     pub fn parse(line: &[u8]) -> Option<Self> {
-        [Self::Status, Self::Stop, Self::Desktop]
-            .into_iter()
-            .find(|r| r.line().as_bytes() == line)
+        match std::str::from_utf8(line).ok()?.strip_suffix('\n')? {
+            "status" => Some(Self::Status),
+            "stop" => Some(Self::Stop(None)),
+            "desktop" => Some(Self::Desktop),
+            text => Some(Self::Stop(Some(process_id(text.strip_prefix("stop ")?)?))),
+        }
     }
 }
 
@@ -105,7 +111,7 @@ impl Status {
             return None;
         }
         Some(Self {
-            pid: u32::try_from(number(pid)?).ok().filter(|&p| p > 0)?,
+            pid: process_id(pid)?,
             start: number(start)?,
             end,
             mode,
@@ -118,6 +124,10 @@ impl Status {
 /// Accepts digits only, with no sign and no leading zero.
 fn number(text: &str) -> Option<u64> {
     text.parse().ok().filter(|n: &u64| n.to_string() == text)
+}
+
+fn process_id(text: &str) -> Option<u32> {
+    u32::try_from(number(text)?).ok().filter(|&pid| pid > 0)
 }
 
 fn flag(text: &str) -> Option<bool> {
@@ -145,9 +155,16 @@ mod tests {
 
     #[test]
     fn parses_only_exact_requests() {
-        assert_eq!(Request::parse(b"status\n"), Some(Request::Status));
-        assert_eq!(Request::parse(b"stop\n"), Some(Request::Stop));
-        assert_eq!(Request::parse(b"desktop\n"), Some(Request::Desktop));
+        for (line, request) in [
+            ("status\n", Request::Status),
+            // An older version sends this form.
+            ("stop\n", Request::Stop(None)),
+            ("stop 4294967295\n", Request::Stop(Some(u32::MAX))),
+            ("desktop\n", Request::Desktop),
+        ] {
+            assert_eq!(Request::parse(line.as_bytes()), Some(request));
+            assert_eq!(request.line(), line);
+        }
         for bad in [
             &b""[..],
             b"stop",
@@ -155,6 +172,13 @@ mod tests {
             b" stop\n",
             b"stop\n\n",
             b"stop\0",
+            b"stop \n",
+            b"stop 0\n",
+            b"stop 07\n",
+            b"stop +7\n",
+            b"stop 7",
+            b"stop 7 \n",
+            b"stop 4294967296\n",
             b"\xff\n",
         ] {
             assert_eq!(Request::parse(bad), None, "{bad:?}");

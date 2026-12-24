@@ -12,7 +12,7 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_ACCESS_DISABLED_BY_POLICY, ERROR_ALREADY_EXISTS,
     ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, GetLastError, HANDLE_FLAG_INHERIT, HWND, LPARAM,
-    LRESULT, SetHandleInformation, WAIT_OBJECT_0, WPARAM,
+    LRESULT, STILL_ACTIVE, SetHandleInformation, WPARAM,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType};
 use windows_sys::Win32::System::Console::{
@@ -33,8 +33,8 @@ use windows_sys::Win32::System::SystemServices::{
     GUID_ACTIVE_POWERSCHEME, GUID_LIDCLOSE_ACTION, GUID_SYSTEM_BUTTON_SUBGROUP,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, GetCurrentProcess, GetProcessId, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE,
-    WaitForSingleObject,
+    CreateMutexW, GetCurrentProcess, GetExitCodeProcess, GetProcessId, OpenMutexW,
+    SYNCHRONIZATION_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GetMessageW,
@@ -56,6 +56,8 @@ const READY: &str = "ready";
 const MAX_ANSWER: u64 = 2048;
 /// "Global" makes the name the same for every signed-in user.
 const GUARD_LOCK: PCWSTR = w!("Global\\keepwake-lid-guard");
+/// The number of `ExitCode::SUCCESS`.
+const GUARD_RESTORED: u32 = 0;
 const GUARD_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 const POST_RETRY: Duration = Duration::from_millis(100);
 const RESTORE_RETRY: Duration = Duration::from_secs(2);
@@ -182,32 +184,47 @@ impl LidBlock {
     pub fn release(mut self) {
         self.guard = None;
     }
-}
 
-impl Drop for LidBlock {
-    fn drop(&mut self) {
+    pub fn restore(mut self) -> bool {
+        self.end()
+    }
+
+    fn end(&mut self) -> bool {
         let Some(Guard {
             stdin,
             process,
             answers,
         }) = self.guard.take()
         else {
-            return;
+            return true;
         };
         drop(stdin);
-        // SAFETY: the process handle is open.
-        let result = unsafe {
+        let mut code = STILL_ACTIVE as u32;
+        // SAFETY: the process handle is open, and `code` is a valid out pointer.
+        unsafe {
             WaitForSingleObject(
                 process.as_raw_handle(),
                 GUARD_EXIT_TIMEOUT.as_millis() as u32,
-            )
-        };
+            );
+            GetExitCodeProcess(process.as_raw_handle(), &mut code);
+        }
+        // The guard checks its marker before it lets another guard start. The marker that is there now can
+        // belong to that other one.
+        let restored = code == GUARD_RESTORED;
         // The last line is the present reason. A guard that restored the setting may have left one too.
         let reason = answers.and_then(|mut a| std::iter::from_fn(|| answer_so_far(&mut a)).last());
-        if result != WAIT_OBJECT_0 || lid_changed() {
+        // A guard that never changed the setting also exits with an error.
+        if !restored && lid_changed() {
             let reason = reason.unwrap_or_default();
             let _ = writeln!(io::stderr(), "keepwake: {LID_NOT_BACK} {reason}");
         }
+        restored
+    }
+}
+
+impl Drop for LidBlock {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -707,6 +724,7 @@ mod tests {
     use crate::platform::{Event, Waiter, spawn_detached, windows::process::ONE_PASSED};
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
+    use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
     };
@@ -864,6 +882,26 @@ mod tests {
                 process: guard.into(),
                 answers: None,
             }),
+        }
+    }
+
+    #[test]
+    fn only_a_guard_that_exits_with_success_has_restored_the_setting() {
+        for (code, restored) in [(0, true), (1, false)] {
+            let guard = Command::new("cmd")
+                .args(["/c", "exit", &code.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let block = LidBlock {
+                guard: Some(Guard {
+                    stdin: io::pipe().unwrap().1.into(),
+                    process: guard.into(),
+                    answers: None,
+                }),
+            };
+            assert_eq!(block.restore(), restored, "{code}");
         }
     }
 

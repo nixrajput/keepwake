@@ -24,6 +24,11 @@ impl LidBlock {
         FIRST_REQUEST.get_or_init(Instant::now);
         Self::take()
     }
+
+    /// Always true, because no setting changed.
+    pub fn restore(self) -> bool {
+        true
+    }
 }
 
 /// The kernel closes the lock with the process, so Linux never has a changed setting to restore.

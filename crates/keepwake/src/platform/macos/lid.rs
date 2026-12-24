@@ -183,19 +183,36 @@ impl LidBlock {
         Self { pipes: Some(pipes) }
     }
 
-    /// A thread that plays a guard which restores the setting.
+    /// A thread that plays a guard. It restores the setting, or it dies before that.
     #[cfg(test)]
-    pub fn with_fake_guard() -> Self {
+    pub fn with_fake_guard(restores: bool) -> Self {
         let (mut guard_stdin, stdin) = io::pipe().unwrap();
         let (stdout, mut guard_stdout) = io::pipe().unwrap();
         std::thread::spawn(move || {
             let _ = guard_stdin.read(&mut [0]);
-            writeln!(guard_stdout, "{RESTORED}")
+            if restores {
+                let _ = writeln!(guard_stdout, "{RESTORED}");
+            }
         });
         Self::from_pipes(GuardPipes {
             stdin: stdin.into(),
             stdout: stdout.into(),
         })
+    }
+
+    pub fn restore(mut self) -> bool {
+        self.end()
+    }
+
+    fn end(&mut self) -> bool {
+        let Some(pipes) = self.pipes.take() else {
+            return true;
+        };
+        let result = pipes.finish(None, Some(Instant::now() + RESTORE_TIMEOUT));
+        if let Err(e) = &result {
+            let _ = writeln!(io::stderr(), "keepwake: {LID_NOT_BACK} {e}");
+        }
+        result.is_ok()
     }
 
     /// `Waiter` watches this for end of file.
@@ -211,11 +228,7 @@ impl LidBlock {
 
 impl Drop for LidBlock {
     fn drop(&mut self) {
-        if let Some(pipes) = self.pipes.take()
-            && let Err(e) = pipes.finish(None, Some(Instant::now() + RESTORE_TIMEOUT))
-        {
-            let _ = writeln!(io::stderr(), "keepwake: {LID_NOT_BACK} {e}");
-        }
+        self.end();
     }
 }
 
