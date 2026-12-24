@@ -88,8 +88,9 @@ class Out:
         self.row("meta", key, value)
 
     def error(self, tool, metric, why):
-        self.row("error", tool, f"{metric}: {why}")
-        print(f"error: {tool} {metric}: {why}", file=sys.stderr)
+        for name in [metric] if isinstance(metric, str) else metric:
+            self.row("error", tool, f"{name}: {why}")
+            print(f"error: {tool} {name}: {why}", file=sys.stderr)
 
 
 def isolated_env(home):
@@ -507,7 +508,8 @@ class Bench:
 
         The first tool is the subject. It starts alone, so that a block that names no PID is its own.
         """
-        metric = f"{prefix}idle_wakeups"
+        # One window gives both numbers, so a failure counts for both.
+        metric = wakeups_metric, switches_metric = f"{prefix}idle_wakeups", f"{prefix}idle_csw"
         subject = next(iter(tools))
         children = {}
 
@@ -540,8 +542,8 @@ class Bench:
                             raise Failed("exited during the idle window")
                         self.check_block(tools[name], children[name].pid, idle_tray)
                         wakeups, switches, cpu_ms = idle_sums(before, after, pids)
-                        self.out.row(metric, name, wakeups)
-                        self.out.row(f"{prefix}idle_csw", name, switches)
+                        self.out.row(wakeups_metric, name, wakeups)
+                        self.out.row(switches_metric, name, switches)
                         self.out.row(f"{prefix}idle_cpu_ms", name, round(cpu_ms, 1))
                         if energy:
                             self.out.row(f"{prefix}idle_energy", name, round(sum(energy[p] for p in pids), 2))

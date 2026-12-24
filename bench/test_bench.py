@@ -249,14 +249,37 @@ class BlockCheckTest(unittest.TestCase):
     def test_idle(self):
         cases = {"holds its block": (dict(), True), "no block at the start": (dict(first=0, later=1), False),
                  "block gone at the end": (dict(first=1, later=0), False), "machine not free": (dict(free=1), False)}
+        gated = ("idle_wakeups", "idle_csw")
         for name, (answers, kept) in cases.items():
             with self.subTest(name), contextlib.redirect_stderr(io.StringIO()):
                 self.setUp()
                 self.holds(**answers)
                 self.bench.idle(self.tools, "", idle_tray=False)
-                for metric in ("idle_wakeups", "idle_csw"):
+                for metric in gated:
                     self.assertEqual(self.recorded(metric).count("keepwake"), 3 if kept else 0)
                 self.assertEqual("31" in self.started, name != "machine not free")
+                self.assertEqual(self.failed("keepwake"), set() if kept else set(gated))
+
+    def failed(self, tool):
+        return {row[2].split(":")[0] for row in self.rows() if row[:2] == ["error", tool]}
+
+    def test_a_late_idle_failure_counts_for_every_gated_number(self):
+        """The three good windows before it are enough samples for the gate."""
+        self.bench.args.idle_windows = 4
+        seen = []
+        self.bench.holds = lambda pid, env: int(bool(pid) and (seen.append(pid) or seen.count(pid) <= 4))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.bench.idle({"keepwake": self.tools["keepwake"]}, "", idle_tray=False)
+        self.assertEqual(self.recorded("idle_csw"), ["keepwake"] * 3)
+        self.assertEqual(self.failed("keepwake"), {"idle_wakeups", "idle_csw"})
+
+    def test_a_tool_that_ends_before_the_idle_window_has_no_idle_numbers(self):
+        self.holds()
+        tools = {**self.tools, "other": {**self.tools["other"], "cmd": ["/usr/bin/true"]}}
+        patched(self, bench, SETTLE_S=0.5)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.bench.idle(tools, "", idle_tray=False)
+        self.assertEqual(self.failed("other"), {"idle_wakeups", "idle_csw"})
 
 
 @unittest.skipUnless(POSIX, "the stand-ins are POSIX programs")
