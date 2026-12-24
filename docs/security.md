@@ -1,6 +1,6 @@
 # Security
 
-This page says what keepwake does with administrator rights, and which risks remain. To report a problem, see [SECURITY.md](../SECURITY.md).
+This page says what keepwake does with administrator rights, which risks remain, and how to check a download. To report a problem, see [SECURITY.md](../SECURITY.md).
 
 ## What keepwake can do
 
@@ -38,6 +38,70 @@ keepwake refuses `--lid` when the owner or the permission bits of its file, or o
 
 To avoid the risk, do not use `--lid`, or keep the program in a folder that only root can change.
 
+## Verify a release
+
+If the folder `release/keys` is not in the repo, nothing is released yet, and there is nothing to check.
+
+The programs are not signed with an Apple or Microsoft certificate. Each release has three other proofs:
+
+| File or record | What it proves |
+| --- | --- |
+| `SHA512SUMS` | the checksum of every other file of the release |
+| `SHA512SUMS.sig` | an ML-DSA-65 signature: the holder of the keepwake release key signed that list |
+| GitHub attestation | the release workflow of this repo handled the file, for the tag that you name in the command |
+
+If somebody steals a GitHub token of the owner, a false release can have a valid attestation, and the public key in the repo can change. Only the signature can still show this, if you check it with a copy of the public key from before the theft. So keep a copy of that key. The signature does not help if the stolen token can also approve the signing job, because the key is stored as a secret on GitHub.
+
+ML-DSA-65 is a signature standard (FIPS 204) that is designed to resist quantum computers. It only signs. keepwake encrypts nothing with it.
+
+The installer scripts also compare a SHA-256 checksum. The PowerShell script always does it. The shell script skips it with a message if the system has no `sha256sum` command. That checksum comes from the same place as the script, so it finds a damaged download, not a false one.
+
+### With the signature
+
+You need OpenSSL 3.5 or newer. **The `openssl` of macOS cannot do this.** It is LibreSSL and does not know ML-DSA. On macOS, run `brew install openssl@3.5` and use `$(brew --prefix openssl@3.5)/bin/openssl`.
+
+1. Download the file that you want, `SHA512SUMS` and `SHA512SUMS.sig` from the release page.
+2. Get the public key from the repo, not from the release page. The release notes name its file in `release/keys/`. Below, it is `KEY.pub.pem`. If the file `release/keys/leaked` names the key, do not trust the release.
+3. Check the signature. It must print "Signature Verified Successfully".
+
+   ```sh
+   openssl pkeyutl -verify -rawin -pubin -inkey KEY.pub.pem \
+     -in SHA512SUMS -sigfile SHA512SUMS.sig
+   ```
+
+4. Check that the list is for the version that you want. It names `keepwake-vX.Y.Z.cdx.json`.
+5. Check the file. Set `file` to its name. The command must print the name and "OK". It fails if the file or its line is missing.
+
+   ```sh
+   file=keepwake-aarch64-apple-darwin.tar.xz
+   grep "  $file\$" SHA512SUMS | shasum -a 512 --check -    # macOS
+   grep "  $file\$" SHA512SUMS | sha512sum --check -        # Linux
+   ```
+
+   On Windows, compare the result of `Get-FileHash -Algorithm SHA512 <file>` with the line in `SHA512SUMS`.
+
+### When the key changes
+
+The key changes at least once a year. The old key signs the new one. If you trust the old key, check the new one with it:
+
+```sh
+openssl pkeyutl -verify -rawin -pubin -inkey OLD.pub.pem -in NEW.pub.pem -sigfile NEW.pub.pem.sig
+```
+
+The new file has no signature only for the first key and after a leak. After a leak, compare it with the security advisory. Old releases stay verifiable with the key that their notes name.
+
+### With GitHub
+
+This needs the [GitHub CLI](https://cli.github.com) and trusts GitHub instead of the release key. Replace `vX.Y.Z` with the version that you want. Without the last two options, a file from another workflow or an older version also passes.
+
+```sh
+gh attestation verify <file> --repo nixrajput/keepwake \
+  --signer-workflow nixrajput/keepwake/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
 ## Dependencies
 
-CI checks the dependencies for known vulnerabilities with `cargo deny`.
+Each release has a list of all dependencies of both programs: `keepwake-vX.Y.Z.cdx.json` and `keepwake-tray-vX.Y.Z.cdx.json`, in the CycloneDX format. CI checks the dependencies for known vulnerabilities with `cargo deny`.
+
+Each archive holds the licence texts of the libraries and fonts in its programs: `THIRD-PARTY-LICENSES.txt`, and `RUST-LIBRARY-LICENSES.html` for the Rust standard library.

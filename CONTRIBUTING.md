@@ -52,6 +52,14 @@ program=$(cargo test -p keepwake --lib --no-run --message-format=json | jq -r 's
 bash .github/linux-services/run.sh "$program" target/debug
 ```
 
+CI also tests the scripts in `release/`. If you change one, run these. They need jq, Python 3 and OpenSSL 3.5 or newer. The `openssl` of macOS is too old, so run `brew install openssl@3.5` and put `$(brew --prefix openssl@3.5)/bin` first in your `PATH`:
+
+```sh
+bash release/test-ignore.sh
+bash release/test-version.sh
+bash release/test-sign.sh
+```
+
 To catch a compile error for another system before you push:
 
 ```sh
@@ -66,7 +74,7 @@ A pull request that changes only documents and version numbers skips the three t
 1. **Fork and branch.** Branch off `main` with a descriptive name (`feat/battery-limit`, `fix/linux-lid`). Do not push to `main`.
 2. **Write the test first.** Every feature and bugfix lands with a test. Bugs get a test that reproduces them before the fix. A test must not change a system power setting, and it uses a temporary state folder, never the real one.
 3. **Keep the diff surgical.** Every changed line should trace to the change you are making. No drive-by refactors, no speculative abstractions.
-4. **Bump the version.** A PR that changes more than documents raises it twice in `Cargo.toml`. Then run `cargo check` to update `Cargo.lock`. CI enforces it (`version bumped`).
+4. **Bump the version.** A PR that changes more than documents raises it: twice in `Cargo.toml`, once in `dist.toml`. Then run `cargo check` to update `Cargo.lock`. CI enforces it (`version bumped`).
 5. **Update the docs.** Add a `CHANGELOG.md` line for each change that a user can see, and change the README in the same PR.
 6. **Open the PR.** Fill in the template. The PR title becomes the squash commit message on merge, so write it in Conventional Commit form (`feat: add a battery limit`) and keep it under ~50 characters.
 
@@ -75,9 +83,10 @@ A pull request that changes only documents and version numbers skips the three t
 - **Commits:** follow `.gitmessage` (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`, `build:`, `perf:`), imperative subject, no trailing period.
 - **Code:** [AGENTS.md](AGENTS.md) lists the rules for the code.
 - **Completions:** if you add a command or an option, add it to the four files in `crates/keepwake/completions/`. A test fails until you do.
-- **Dependencies:** do not add one for a few lines of code. Every dependency needs a licence that `deny.toml` accepts.
+- **Dependencies:** do not add one for a few lines of code. Every dependency needs a licence that `deny.toml` accepts, and its text. If the crate ships no licence file, `release/licenses.sh` fails and names the file to add in `release/licenses/`.
 - **Actions:** pin a GitHub Action to a full commit SHA, with its version in a comment.
 - **Claims:** do not write a performance claim without a measurement and its raw data.
+- **Releases:** [docs/releasing.md](docs/releasing.md) describes a release.
 
 ## Reporting issues
 

@@ -41,6 +41,7 @@
   - [Prerequisites](#prerequisites)
   - [Build from source](#build-from-source)
   - [Keep the computer awake](#keep-the-computer-awake)
+  - [Warnings of the system](#warnings-of-the-system)
 - [Commands](#commands)
 - [Shell completions](#shell-completions)
 - [Settings](#settings)
@@ -67,7 +68,7 @@ keepwake is a free, open-source tool that keeps a computer awake while you are a
 - Every session has an end: a time, a duration or a process. There is no unlimited mode.
 - A session runs in the foreground or in the background.
 
-**keepwake is new.** Nothing is released yet, so you can only [build from source](#build-from-source).
+**keepwake is new.** The [release page](https://github.com/nixrajput/keepwake/releases) has every release and its install commands. While that page is empty, nothing is released, and you can only [build from source](#build-from-source).
 
 This page describes how keepwake is designed to behave. It is not a statement that each part is tested on every system. Closing a lid is not tested on a real laptop yet, on any system.
 
@@ -135,6 +136,16 @@ keepwake start --until 6:30pm --display
 keepwake start --while 4242          # until a process exits, put its id in place of 4242
 keepwake start 8h --lid --background
 ```
+
+### Warnings of the system
+
+The programs have no Apple or Microsoft certificate, so your system may warn about them. Before you allow a program, [check the download](https://github.com/nixrajput/keepwake/blob/main/docs/security.md#verify-a-release).
+
+| System | What you may see | What you can do |
+| --- | --- | --- |
+| macOS | "Apple could not verify" when you open a file that a browser downloaded | Use the install script or Homebrew. Or run `xattr -d com.apple.quarantine keepwake keepwake-tray` in the folder of the programs. |
+| Windows | "Windows protected your PC" (SmartScreen) | Select "More info", then "Run anyway". |
+| Windows 11 with Smart App Control | The program does not start | Nothing for keepwake alone. Smart App Control has no exception for one program. |
 
 ## Commands
 
@@ -250,7 +261,7 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 - The tray menu can show that a session still runs up to a minute after it hangs, if the menu is open for more than 11 minutes, or if the desktop does not tell keepwake that the menu opened.
 - A desktop can handle the lid itself. `--lid` may then have no effect.
 
-The application menu shows keepwake after you copy two files. Run this in the folder `assets/linux` of your clone.
+The application menu shows keepwake after you copy two files from the archive. In a clone, they are in `assets/linux`.
 
 ```sh
 install -Dm644 keepwake.desktop ~/.local/share/applications/keepwake.desktop
