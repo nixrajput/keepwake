@@ -211,10 +211,14 @@ fn lock_does_not_follow_a_symlink() {
 #[test]
 fn lock_holder_is_the_process_that_holds_the_lock() {
     let tmp = TempDir::new();
+    let file = tmp.0.join("lock");
     assert_eq!(lock_holder(&tmp.0), None, "no file");
+    assert!(lock_is_free(&tmp.0).unwrap() && !file.exists());
     // A longer number from an old session must not leave digits behind.
     tmp.file("lock", "4294967295\n");
     assert_eq!(lock_holder(&tmp.0), None, "old number");
+    assert!(lock_is_free(&tmp.0).unwrap());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "4294967295\n");
     let mut held = None;
     soon(|| {
         held = lock(&tmp.0).unwrap();
@@ -222,6 +226,7 @@ fn lock_holder_is_the_process_that_holds_the_lock() {
     });
     assert!(lock(&tmp.0).unwrap().is_none());
     assert_eq!(lock_holder(&tmp.0), Some(std::process::id()));
+    assert!(!lock_is_free(&tmp.0).unwrap());
     tmp.file("lock", "12");
     assert_eq!(lock_holder(&tmp.0), None, "a part of a number");
     drop(held);

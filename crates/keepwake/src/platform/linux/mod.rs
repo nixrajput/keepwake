@@ -149,7 +149,7 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
             let _ = fs::remove_file(dir.join(SOCKET));
             // The number of an old session must never count for this one.
             file.set_len(0)?;
-            // The lock works without the number, so a full disk must not stop the session.
+            // Only messages use the new number, so a failure here does not matter.
             let _ = writeln!(&file, "{}", std::process::id());
             Ok(Some(Lock {
                 _file: file,
@@ -161,21 +161,33 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
-pub fn lock_holder(dir: &Path) -> Option<u32> {
-    let file = OpenOptions::new()
+/// The lock file if a session holds the lock, or `None` if the lock is free.
+fn held_lock(dir: &Path) -> io::Result<Option<File>> {
+    let file = match OpenOptions::new()
         .read(true)
         .custom_flags(O_NOFOLLOW)
         .open(dir.join(LOCK))
-        .ok()?;
+    {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
     match file.try_lock_shared() {
-        // Without its line end, the number is not complete.
-        Err(TryLockError::WouldBlock) => {
-            let text = io::read_to_string(file).ok()?;
-            text.strip_suffix('\n')?.parse().ok()
-        }
-        // The lock is free, so the number is from an old session.
-        _ => None,
+        Ok(()) => Ok(None),
+        Err(TryLockError::WouldBlock) => Ok(Some(file)),
+        Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+pub fn lock_is_free(dir: &Path) -> io::Result<bool> {
+    held_lock(dir).map(|file| file.is_none())
+}
+
+/// The PID of the process that holds the lock. `None` if the lock is free or the PID is not readable.
+pub fn lock_holder(dir: &Path) -> Option<u32> {
+    let file = held_lock(dir).ok()??;
+    let text = io::read_to_string(file).ok()?;
+    // Without its line end, the number is not complete.
+    text.strip_suffix('\n')?.parse().ok()
 }
 
 /// Without this, a script that waits for its pipe or its lock file would wait for the whole session.

@@ -19,6 +19,8 @@
 //! - `lock` also deletes the socket of a session that died. So a socket that refuses a connection while the
 //!   lock is held belongs to a session that hangs.
 //! - `request` returns `None` if there is no socket, and `ConnectionRefused` if nobody takes the connection.
+//! - `lock_is_free` and `lock_holder` only look, so they work on a full disk. `lock` writes, and fails if it
+//!   cannot remove the number of the last session.
 //! - `lock_holder` is the PID of the process that holds the lock, or `None` if the lock is free.
 //! - `SleepBlock::end_after` is a second limit for a session that hangs. Only macOS has one.
 //! - `SleepBlock::desktop_lost` is true while no desktop service holds the whole request, because none

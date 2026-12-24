@@ -472,7 +472,7 @@ pub fn start_background(options: &StartOptions) -> Result<Option<Status>, StartE
     check_lid_power(options)?;
     let dir = state_dir().map_err(StartError::Runtime)?;
     // Only a look: the session takes the lock itself.
-    take_lock(&dir)?;
+    unless_running(&dir, || Ok(platform::lock_is_free(&dir)?.then_some(())))?;
     // On Linux, it stays here until the session has its own or has failed.
     let mut lid = options
         .lid
@@ -538,10 +538,24 @@ fn already_running(dir: &Path) -> StartError {
 }
 
 fn take_lock(dir: &Path) -> Result<platform::Lock, StartError> {
+    unless_running(dir, || platform::lock(dir))
+}
+
+/// Tries `attempt` for a moment. `None` from it means that the lock is held.
+fn unless_running<T>(
+    dir: &Path,
+    attempt: impl Fn() -> io::Result<Option<T>>,
+) -> Result<T, StartError> {
     let deadline = Instant::now() + LOCK_PATIENCE;
     loop {
-        if let Some(lock) = lock(dir)? {
-            return Ok(lock);
+        let result = attempt().map_err(|e| {
+            StartError::Runtime(format!(
+                "Cannot use the lock file in {}: {e}.",
+                show_path(dir)
+            ))
+        })?;
+        if let Some(value) = result {
+            return Ok(value);
         }
         let error = already_running(dir);
         if matches!(error, StartError::AlreadyRunning(Some(_), _)) || Instant::now() >= deadline {
@@ -555,17 +569,8 @@ fn state_dir() -> Result<PathBuf, String> {
     computer::state_dir().map_err(|e| format!("Cannot use the state folder: {e}"))
 }
 
-fn lock(dir: &Path) -> Result<Option<platform::Lock>, StartError> {
-    platform::lock(dir).map_err(|e| {
-        StartError::Runtime(format!(
-            "Cannot use the lock file in {}: {e}.",
-            show_path(dir)
-        ))
-    })
-}
-
 fn lock_is_free(dir: &Path) -> bool {
-    platform::lock(dir).is_ok_and(|lock| lock.is_some())
+    platform::lock_is_free(dir).unwrap_or(false)
 }
 
 /// A session closes a connection without a reply when it exits, or when the request came too late.
@@ -1347,6 +1352,46 @@ pub(crate) mod tests {
         });
         assert_eq!(stop(), Ok(Some(std::process::id())));
         assert!(!next.join().unwrap(), "the next session was stopped");
+    }
+
+    /// A full disk can refuse every change of the lock file, and so do these permissions.
+    #[cfg(unix)]
+    #[test]
+    fn stop_and_status_need_no_change_of_the_lock_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TempDir::new("look");
+        computer::set(computer::Fake {
+            dir: dir.0.clone(),
+            lid_changed: true,
+            lid_left_changed: true,
+            ..Default::default()
+        });
+        let lock = platform::lock(&dir.0).unwrap().unwrap();
+        let file = dir.0.join("lock");
+        std::fs::set_permissions(&file, PermissionsExt::from_mode(0o400)).unwrap();
+        let mut waiter = Waiter::bind(&dir.0, None, None).unwrap();
+        let mut running = options(Limit::For(60)).status(std::process::id(), clock::now());
+        running.lid = true;
+        let session = thread::spawn(move || {
+            while let Ok(Event::Request(mut client)) = waiter.wait(None) {
+                if serve(&mut client, &running, false) {
+                    break;
+                }
+            }
+            drop((waiter, lock));
+        });
+        let started = Instant::now();
+        // After this answer, the command line restores the lid setting that a dead guard left.
+        assert_eq!(stop(), Ok(Some(std::process::id())));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        session.join().unwrap();
+        // The socket of a session that was killed.
+        drop(std::os::unix::net::UnixListener::bind(dir.0.join("ctl.sock")).unwrap());
+        assert!(wait_until(LID_TIMEOUT, || stop() == Ok(None)));
+        assert_eq!(status(), Ok(None));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert_eq!(text, format!("{}\n", std::process::id()));
     }
 
     #[cfg(unix)]
