@@ -60,6 +60,12 @@ bash release/test-version.sh
 bash release/test-sign.sh
 ```
 
+CI also runs the unit tests of `bench/` on Linux. If you change that folder, run them. They need Python 3.11 or newer and a C compiler, and on Linux also libsystemd:
+
+```sh
+python3 -m unittest discover bench
+```
+
 To catch a compile error for another system before you push:
 
 ```sh

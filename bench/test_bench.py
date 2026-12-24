@@ -1,0 +1,604 @@
+"""Run: python3 -m unittest discover -s bench. The stand-ins only sleep, so nothing keeps the machine awake
+except the one macOS test that runs caffeinate for a few seconds."""
+import contextlib
+import io
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import bench
+import gate
+
+HERE = Path(__file__).resolve().parent
+MACOS = bench.OS == "macos"
+POSIX = bench.OS != "windows"
+
+
+class ParseTest(unittest.TestCase):
+    @unittest.skipUnless(MACOS, "footprint is macOS only")
+    def test_footprint_is_read_in_bytes(self):
+        out = "======\nsleep [1]: 64-bit    Footprint: 17291264 B (16384 bytes per page)\n"
+        with mock.patch.object(bench.subprocess, "run", return_value=SimpleNamespace(stdout=out)) as run:
+            self.assertEqual(bench.memory_kb([1]), 16886.0)
+        self.assertIn("-f", run.call_args.args[0])
+        self.assertIn("bytes", run.call_args.args[0])
+        rounded = SimpleNamespace(stdout="x    Footprint: 16 MB (16384 bytes per page)\n")
+        with mock.patch.object(bench.subprocess, "run", return_value=rounded), self.assertRaises(bench.Failed):
+            bench.memory_kb([1])
+
+    def test_top_gives_wakeups_and_context_switches(self):
+        text = ("Processes: 1\n\nPID    IDLEW  CSW      POWER\n7*     3      10+      0.0\n"
+                "PID    IDLEW  CSW      POWER\n7      5+     1154135+ 0.2\n")
+        self.assertEqual(bench.parse_top(text), [{7: (3, 10, 0.0)}, {7: (5, 1154135, 0.2)}])
+
+    def test_counts_are_refused_when_threads_are_missing_or_change(self):
+        before = {1: (5, 9, 1.0, frozenset({1, 2})), 2: (1, 1, 0.0, None)}
+        after = {1: (7, 12, 3.0, frozenset({1, 2})), 2: (2, 3, 0.5, None)}
+        self.assertEqual(bench.idle_sums(before, after, [1, 2]), [3, 5, 2.5])
+        for threads in (frozenset(), frozenset({1}), frozenset({1, 2, 3})):
+            with self.subTest(threads), self.assertRaises(bench.Failed):
+                bench.idle_sums(before, {**after, 1: (7, 12, 3.0, threads)}, [1])
+        with self.assertRaises(bench.Failed):
+            bench.idle_sums({1: (0, 0, 0.0, frozenset())}, {1: (0, 0, 0.0, frozenset())}, [1])
+
+    def test_windows_process_without_thread_rows_has_no_threads(self):
+        answers = [[], [{"ProcessId": 4, "KernelModeTime": 0, "UserModeTime": 0}]]
+        with mock.patch.object(bench, "OS", "windows"), mock.patch.object(bench, "powershell", side_effect=answers):
+            counted = bench.counters([4])
+        with self.assertRaises(bench.Failed):
+            bench.idle_sums(counted, counted, [4])
+
+    def test_a_tool_needs_every_block_of_its_mode(self):
+        keepwake = bench.NEED["linux"]["keepwake"]
+        self.assertTrue(bench.blocks(keepwake, keepwake))
+        for part in (bench.LOGIND_SLEEP, bench.LOGIND_IDLE, bench.DESKTOP, bench.LOGIND_SLEEP | bench.LOGIND_IDLE):
+            self.assertFalse(bench.blocks(part, keepwake))
+        self.assertFalse(bench.blocks(0, 0))
+        self.assertFalse(bench.blocks(bench.ORPHAN_LOCK, 0))
+        self.assertTrue(bench.blocks(bench.DESKTOP, 0))
+        self.assertFalse(bench.blocks(bench.MAC_OTHER, bench.NEED["macos"]["keepwake"]))
+
+
+@unittest.skipUnless(POSIX, "probe.c is for macOS and Linux")
+class ProbeCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.probe = bench.build_probe(Path(cls.tmp.name))[0]
+
+
+@unittest.skipUnless(MACOS, "needs IOKit assertions")
+class MacBlockTest(ProbeCase):
+    def test_only_a_system_sleep_assertion_stops_the_clock(self):
+        need = str(bench.NEED["macos"]["keepwake"])
+        for flag, want in (("-i", "active_ms="), ("-d", "error=timeout")):
+            with self.subTest(flag):
+                out = subprocess.run([self.probe, "active", need, "/usr/bin/caffeinate", flag, "-t", "20"],
+                                     capture_output=True, text=True, timeout=30).stdout
+                self.assertTrue(out.startswith(want), out)
+
+
+class CleanupTest(ProbeCase):
+    """A stand-in that writes its PID and sleeps must be gone soon after each way of stopping a run."""
+
+    STANDIN = 'echo $$ > "$0" && exec sleep 300'
+    DRIVER = textwrap.dedent("""
+        import os, sys, time
+        sys.path.insert(0, sys.argv[1])
+        import bench
+        mode, probe, command = sys.argv[2], sys.argv[3], sys.argv[4:]
+        with bench.cleanup_on_exit():
+            if mode == "probe":
+                bench.probe([probe, "active", "1", *command], dict(os.environ))
+            else:
+                bench.start(command, dict(os.environ))
+                time.sleep(60)
+        """)
+    # (name, signal, to the whole process group as a terminal does)
+    STOPS = (("Ctrl+C", "SIGINT", True), ("SIGTERM", "SIGTERM", False), ("SIGHUP", "SIGHUP", True))
+
+    def standin(self):
+        pidfile = Path(self.tmp.name) / f"pid-{time.monotonic_ns()}"
+        return ["/bin/sh", "-c", self.STANDIN, str(pidfile)], pidfile
+
+    def pid_of(self, pidfile):
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            if pidfile.exists() and pidfile.read_text().strip():
+                return int(pidfile.read_text())
+            time.sleep(0.01)
+        self.fail("the stand-in did not start")
+
+    def assert_gone(self, pid):
+        # Far below the probe's own 10 s limit, which would also end the stand-in.
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
+        os.kill(pid, signal.SIGKILL)  # the stand-in that this test started
+        self.fail("the stand-in is still running")
+
+    def check(self, argv, pidfile, name, group, limit_s=8):
+        driver = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            pid = self.pid_of(pidfile)
+            (os.killpg if group else os.kill)(driver.pid, getattr(signal, name))
+            driver.wait(timeout=limit_s)
+            self.assert_gone(pid)
+        finally:
+            if driver.poll() is None:
+                driver.kill()
+                driver.wait()
+
+    def test_nothing_stays_after_a_stop(self):
+        for mode in ("probe", "start"):
+            for title, name, group in self.STOPS:
+                with self.subTest(f"{mode}, {title}"):
+                    command, pidfile = self.standin()
+                    self.check([sys.executable, "-c", self.DRIVER, str(HERE), mode, self.probe, *command],
+                               pidfile, name, group,
+                               # A lost signal would keep the "start" driver for 60 s, a busy machine only for some.
+                               30 if mode == "start" else 8)
+
+    def test_the_probe_alone_kills_its_tool_on_a_stop(self):
+        for mode in ("active", "kill9"):
+            for title, name, group in self.STOPS:
+                with self.subTest(f"{mode}, {title}"):
+                    command, pidfile = self.standin()
+                    self.check([self.probe, mode, "1", *command], pidfile, name, group)
+
+    def test_nothing_stays_after_the_probe_time_limit(self):
+        command, pidfile = self.standin()
+        with mock.patch.object(bench, "PROBE_LIMIT_S", 1), self.assertRaises(subprocess.TimeoutExpired):
+            bench.probe([self.probe, "active", "1", *command], dict(os.environ))
+        self.assert_gone(self.pid_of(pidfile))
+
+
+def gone(pid, limit_s=3):
+    end = time.monotonic() + limit_s
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.02)
+    os.kill(pid, signal.SIGKILL)  # a stand-in that the test started
+    return False
+
+
+def stand_in_bench(test, **args):
+    """A Bench without a probe build, writing into a temporary folder."""
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    b = bench.Bench.__new__(bench.Bench)
+    b.args = SimpleNamespace(**{"runs": 1, "kill_runs": 1, "mem_runs": 1, "idle_secs": 0, "idle_windows": 3, **args})
+    b.env, b.home, b.probe_cmd = dict(os.environ), Path(tmp.name), ["probe"]
+    b.out = bench.Out(Path(tmp.name) / "results")
+    test.addCleanup(b.out.file.close)
+    test.rows = lambda: [line.split("\t") for line in (b.out.folder / "samples.tsv").read_text().splitlines()]
+    return b
+
+
+def patched(test, target, **names):
+    for name, value in names.items():
+        patch = mock.patch.object(target, name, value)
+        patch.start()
+        test.addCleanup(patch.stop)
+
+
+def nothing_counted(secs, pids):
+    zero = {p: (0, 0, 0.0, None) for p in pids}
+    return zero, zero, {}
+
+
+@unittest.skipUnless(POSIX, "the stand-ins are POSIX programs")
+class BlockCheckTest(unittest.TestCase):
+    """A number is kept only for a tool that was seen to hold its block on a free machine."""
+
+    def setUp(self):
+        self.bench = stand_in_bench(self)
+        self.started = []
+
+        def start(command, env, real=bench.start):
+            self.started.append(command[-1])
+            return real(command, env)
+
+        patched(self, bench, SETTLE_S=0, start=start, memory_kb=lambda pids: 1.0, idle_window=nothing_counted)
+        self.tools = {name: {"cmd": ["/bin/sleep", secs], "env": dict(os.environ), "need": 1}
+                      for name, secs in (("keepwake", "31"), ("other", "32"))}
+
+    def holds(self, first=1, later=1, free=0):
+        seen = {}
+
+        def answer(pid, env):
+            if not pid:
+                return free
+            seen[pid] = seen.get(pid, 0) + 1
+            return first if seen[pid] == 1 else later
+
+        self.bench.holds = answer
+
+    def recorded(self, metric):
+        return [row[1] for row in self.rows() if row[0] == metric]
+
+    def test_memory(self):
+        cases = {"holds its block": (dict(), False, True), "holds nothing": (dict(first=0, later=0), False, False),
+                 "tray that holds nothing": (dict(first=0, later=0), True, True),
+                 "tray that holds a block": (dict(), True, False), "machine not free": (dict(free=1), False, False)}
+        for name, (answers, tray, kept) in cases.items():
+            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()):
+                self.setUp()
+                self.holds(**answers)
+                self.bench.memory(self.tools, "mem_kb", idle_tray=tray)
+                self.assertEqual(self.recorded("mem_kb"), ["keepwake", "other"] if kept else [])
+                self.assertEqual(bool(self.started), name != "machine not free")
+
+    def test_idle(self):
+        cases = {"holds its block": (dict(), True), "no block at the start": (dict(first=0, later=1), False),
+                 "block gone at the end": (dict(first=1, later=0), False), "machine not free": (dict(free=1), False)}
+        for name, (answers, kept) in cases.items():
+            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()):
+                self.setUp()
+                self.holds(**answers)
+                self.bench.idle(self.tools, "", idle_tray=False)
+                for metric in ("idle_wakeups", "idle_csw"):
+                    self.assertEqual(self.recorded(metric).count("keepwake"), 3 if kept else 0)
+                self.assertEqual("31" in self.started, name != "machine not free")
+
+
+@unittest.skipUnless(POSIX, "the stand-ins are POSIX programs")
+class LoadRecordTest(unittest.TestCase):
+    def test_samples_taken_during_a_phase_are_kept(self):
+        b = stand_in_bench(self)
+        seen = []
+
+        inside = True
+
+        def load():
+            # Only the first sample taken while the phase runs is high.
+            seen.append(9.0 if inside and len(seen) == 1 else 0.1)
+            return seen[-1]
+
+        patched(self, bench, LOAD_SAMPLE_S=0.01, load_per_cpu=load)
+        with bench.load_record(b.out, "idle"):
+            end = time.monotonic() + 5
+            while len(seen) < 3 and time.monotonic() < end:
+                time.sleep(0.01)
+            inside = False
+        self.assertIn(["load", "idle", "9.0"], self.rows())
+
+    def test_every_gated_measurement_runs_inside_its_load_record(self):
+        b = stand_in_bench(self)
+        phase, calls = [None], set()
+
+        @contextlib.contextmanager
+        def record(out, name):
+            phase.append(name)
+            try:
+                yield
+            finally:
+                phase.pop()
+
+        def probe(command, env):
+            if command[1] != "held":
+                calls.add((command[1], phase[-1]))
+            return {"held": "1" if command[-1] != "0" else "0", "active_ms": "1", "leaked": "0", "orphans": "0",
+                    "release_ms": "1"}
+
+        def seen(kind, result):
+            calls.add((kind, phase[-1]))
+            return result
+
+        patched(self, bench, SETTLE_S=0, load_record=record, probe=probe,
+                memory_kb=lambda pids: seen("memory", 1.0),
+                idle_window=lambda secs, pids: seen("idle_window", nothing_counted(secs, pids)))
+        b.kill9_background = lambda tool: seen("background", None)
+        tool = {"cmd": ["/bin/sleep", "33"], "version": ["/bin/echo", "keepwake 0"], "status": ["/usr/bin/true"],
+                "env": dict(os.environ), "need": 1}
+        b.cli_tools = lambda: {"keepwake": tool}
+        b.cli()
+        self.assertEqual(calls, {("active", "active"), ("kill9", "kill9"), ("background", "kill9"),
+                                 ("memory", "mem"), ("idle_window", "idle")})
+
+
+@unittest.skipUnless(POSIX, "the stand-ins are POSIX programs")
+class MainTest(unittest.TestCase):
+    """The header of a run says where its binary came from."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for folder in ("crates", "bench"):
+            (self.root / folder).mkdir()
+        (self.root / "crates/lib.rs").write_text("")
+        git = ["git", "-C", tmp.name, "-c", "user.name=t", "-c", "user.email=t@example.test",
+               "-c", "commit.gpgsign=false"]
+        for command in (["init", "-q"], ["add", "crates/lib.rs"], ["commit", "-qm", "x"]):
+            subprocess.run(git + command, check=True)
+        self.binary = self.root / "keepwake"
+        self.binary.write_text("one")
+        for s in bench.STOP_SIGNALS:  # main installs its own handlers
+            self.addCleanup(signal.signal, s, signal.getsignal(s))
+
+    def run_main(self, *extra, during=lambda: None):
+        out = self.root / f"out-{time.monotonic_ns()}"
+        patched(self, bench, ROOT=self.root, load_per_cpu=lambda: 0.0, build_probe=lambda folder: ["probe"],
+                build=lambda: {"keepwake": self.binary}, refuse_running_session=lambda program: None,
+                refuse_running_tray=lambda: None)
+        patched(self, bench.Bench, cli=lambda _: during())
+        patched(self, gate, head=lambda: "abc")
+        argv = ["bench.py", "cli", "--tools", str(self.root), "--out", str(out), *extra]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            bench.main()
+        return gate.Run(out).meta
+
+    def test_a_built_binary_is_a_release_and_a_named_one_is_external(self):
+        for extra, want in (((), "release"), (("--keepwake", str(self.binary)), "external")):
+            with self.subTest(want):
+                meta = self.run_main(*extra)
+                self.assertEqual((meta["build"], meta["dirty"], meta.get("complete")), (want, "0", "1"))
+                self.assertEqual(meta["sha256_keepwake"], bench.sha256(self.binary))
+
+    def test_uncommitted_source_is_recorded(self):
+        (self.root / "crates/new.rs").write_text("")
+        self.assertEqual(self.run_main()["dirty"], "1")
+
+    def test_a_binary_that_changes_during_the_run_does_not_complete(self):
+        self.assertNotIn("complete", self.run_main(during=lambda: self.binary.write_text("two")))
+
+
+class BuildTest(unittest.TestCase):
+    def cargo(self, *artifacts):
+        lines = [{"reason": "compiler-artifact", "target": {"name": n, "kind": [k]}, "executable": e}
+                 for n, k, e in artifacts] + [{"reason": "build-finished", "success": True}]
+        return SimpleNamespace(stdout="".join(json.dumps(line) + "\n" for line in lines))
+
+    def test_the_program_path_comes_from_cargo(self):
+        said = self.cargo(("keepwake", "lib", None), ("keepwake", "bin", "/elsewhere/triple/keepwake"),
+                          ("keepwake-tray", "bin", "/elsewhere/triple/keepwake-tray"))
+        with mock.patch.object(bench.subprocess, "run", return_value=said) as run:
+            self.assertEqual(bench.build(), {n: Path(f"/elsewhere/triple/{n}") for n in bench.BINARIES})
+        self.assertTrue(any(a.startswith("--message-format=json") for a in run.call_args.args[0]))
+
+    def test_a_program_that_cargo_does_not_report_stops_the_run(self):
+        said = self.cargo(("keepwake", "bin", "/elsewhere/keepwake"))
+        with mock.patch.object(bench.subprocess, "run", return_value=said), self.assertRaises(SystemExit):
+            bench.build()
+
+
+@unittest.skipUnless(POSIX, "a POSIX signal stands in for Ctrl+Break")
+class WindowsBreakTest(unittest.TestCase):
+    DRIVER = textwrap.dedent("""
+        import os, signal, subprocess, sys
+        sys.path.insert(0, sys.argv[1])
+        signal.SIGBREAK = signal.SIGUSR1
+        subprocess.CREATE_NEW_PROCESS_GROUP = 0
+        import winprobe
+        winprobe.held = lambda: False
+        winprobe.bench.kill_tree = lambda pid: os.kill(pid, signal.SIGKILL)
+        if sys.argv[2] == "during":
+            start = subprocess.Popen
+            def popen(*args, **kwargs):
+                child = start(*args, **kwargs)
+                while not (os.path.exists(sys.argv[-1]) and open(sys.argv[-1]).read().strip()):
+                    pass
+                os.kill(os.getpid(), signal.SIGUSR1)
+                return child
+            subprocess.Popen = popen
+        winprobe.main(["active", "0", *sys.argv[3:]])
+        """)
+
+    def test_ctrl_break_stops_the_measured_tool(self):
+        for when in ("after", "during"):
+            with self.subTest(f"{when} the start"):
+                self.stop_with_ctrl_break(when)
+
+    def stop_with_ctrl_break(self, when):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "pid"
+            driver = subprocess.Popen([sys.executable, "-c", self.DRIVER, str(HERE), when, "/bin/sh", "-c",
+                                       CleanupTest.STANDIN, str(pidfile)],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                end = time.monotonic() + 8
+                while time.monotonic() < end and not (pidfile.exists() and pidfile.read_text().strip()):
+                    time.sleep(0.01)
+                pid = int(pidfile.read_text())
+                if when == "after":
+                    driver.send_signal(signal.SIGUSR1)
+                driver.wait(timeout=8)
+                self.assertTrue(gone(pid), "the measured tool is still running")
+            finally:
+                if driver.poll() is None:
+                    driver.kill()
+                    driver.wait()
+
+
+@unittest.skipUnless(POSIX, "probe.c is for macOS and Linux")
+class LogindTest(unittest.TestCase):
+    """The logind branch of probe.c against a stand-in for libsystemd."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.probe = str(Path(cls.tmp.name) / "probe")
+        fake = HERE / "fake_logind"
+        subprocess.run(["cc", "-DFAKE_LOGIND", "-I", str(fake), str(HERE / "probe.c"), str(fake / "sd-bus.c"),
+                        "-o", cls.probe], check=True)
+
+    def run_probe(self, *args, locks=""):
+        path = Path(self.tmp.name) / f"locks-{time.monotonic_ns()}"
+        path.write_text(locks)
+        command = [a.replace("LOCKS", str(path)) for a in args]
+        return subprocess.run([self.probe, *command], env={**os.environ, "FAKE_LOCKS": str(path)},
+                              capture_output=True, text=True, timeout=30).stdout.split()
+
+    def dead_pid(self):
+        child = subprocess.Popen(["/usr/bin/true"])
+        child.wait()
+        return child.pid
+
+    def test_a_lock_of_the_group_counts_by_what_it_blocks(self):
+        mine = os.getpid()
+        self.assertEqual(self.run_probe("held", str(os.getpgrp()), locks=f"sleep:idle {mine}\n"), ["held=3"])
+        self.assertEqual(self.run_probe("held", str(os.getpgrp()), locks=f"idle {mine}\n"), ["held=2"])
+
+    def test_a_lock_of_a_dead_process_is_reported(self):
+        locks = f"sleep:idle {self.dead_pid()}\n"
+        self.assertEqual(self.run_probe("held", "0", locks=locks), [f"held={bench.ORPHAN_LOCK}"])
+        self.assertEqual(self.run_probe("active", "0", "/bin/sleep", "20", locks=locks), ["error=baseline-busy"])
+
+    def test_a_dead_lock_that_appears_later_does_not_stop_the_clock(self):
+        take = 'echo "sleep:idle $1" > "$0" && exec sleep 20'
+        out = self.run_probe("active", "0", "/bin/sh", "-c", take, "LOCKS", str(self.dead_pid()))
+        self.assertEqual(out, ["error=timeout"])
+
+    def test_a_lock_that_outlives_its_dead_process_is_a_leak_and_an_orphan(self):
+        take = 'echo "sleep:idle $$" > "$0" && exec sleep 20'
+        out = self.run_probe("kill9", "3", "/bin/sh", "-c", take, "LOCKS")
+        self.assertIn("leaked=1", out)
+        self.assertIn("orphans=1", out)
+
+
+FAKE_KEEPWAKE = """\
+#!{python}
+import os, signal, subprocess, sys
+from pathlib import Path
+state = Path(os.environ["HOME"]) / "session.pid"
+def session():
+    try:
+        pid = int(state.read_text())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
+if sys.argv[1] == "status":
+    sys.exit(0 if session() else 3)
+if sys.argv[1] == "stop":
+    if session():
+        os.kill(session(), signal.SIGKILL)
+    sys.exit(0 if session() is None else 3)
+assert sys.argv[1:] == ["start", "1h", "-b"], sys.argv
+# A detached session is nobody's child once the front process exits.
+child = subprocess.Popen(["sleep", "300"], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+state.write_text(str(child.pid))
+print(f"Awake in the background for 1h (pid {{child.pid}}). Run 'keepwake stop' to end.")
+"""
+
+
+@unittest.skipUnless(POSIX, "the stand-in is a POSIX script")
+class BackgroundKillTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        fake = self.home / "keepwake"
+        fake.write_text(FAKE_KEEPWAKE.format(python=sys.executable))
+        fake.chmod(0o755)
+        self.tool = {"cmd": [str(fake), "start", "1h"], "need": 1, "env": {**os.environ, "HOME": str(self.home)}}
+        self.bench = bench.Bench.__new__(bench.Bench)
+        self.bench.out = bench.Out(self.home / "results")
+        self.addCleanup(self.bench.out.file.close)
+
+    def alive(self):
+        try:
+            os.kill(int((self.home / "session.pid").read_text()), 0)
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def run_kill(self, holds):
+        self.bench.holds = holds
+        self.bench.kill9_background(self.tool)
+        return (self.home / "results/samples.tsv").read_text()
+
+    def test_a_clean_session_records_no_leak(self):
+        rows = self.run_kill(lambda pid, env: int(bool(pid) and self.alive()))
+        for metric in ("kill9_leaked", "kill9_orphans"):
+            self.assertIn(f"{metric}\t{gate.BACKGROUND}\t0\n", rows)
+        self.assertFalse(self.alive())
+
+    def test_a_block_that_stays_is_a_leak(self):
+        rows = self.run_kill(lambda pid, env: int(bool(pid)))
+        self.assertIn(f"kill9_leaked\t{gate.BACKGROUND}\t1\n", rows)
+
+    def test_a_lock_of_a_dead_process_is_an_orphan(self):
+        rows = self.run_kill(lambda pid, env: 0 if not pid else 1 if self.alive() else bench.ORPHAN_LOCK)
+        self.assertIn(f"kill9_leaked\t{gate.BACKGROUND}\t1\n", rows)
+        self.assertIn(f"kill9_orphans\t{gate.BACKGROUND}\t1\n", rows)
+
+    def test_a_session_without_a_block_is_stopped_and_not_measured(self):
+        with self.assertRaises(bench.Failed):
+            self.run_kill(lambda pid, env: 0)
+        # The system removes a killed process a moment later.
+        self.assertTrue(gone(int((self.home / "session.pid").read_text())))
+
+    def test_a_session_that_already_runs_is_left_alone(self):
+        subprocess.run([*self.tool["cmd"], "-b"], env=self.tool["env"], check=True, capture_output=True)
+        self.addCleanup(subprocess.run, [self.tool["cmd"][0], "stop"], env=self.tool["env"])
+        with self.assertRaises(bench.Failed):
+            self.run_kill(lambda pid, env: 0)
+        self.assertTrue(self.alive())
+
+
+@unittest.skipUnless(POSIX, "the stand-in is a shell script")
+class RunningSessionTest(unittest.TestCase):
+    def refusal(self, script):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder) / "keepwake"
+            program.write_text(f"#!/bin/sh\n[ \"$1\" = status ] || exit 9\n{script}\n")
+            program.chmod(0o755)
+            try:
+                bench.refuse_running_session(program)
+            except SystemExit as stop:
+                return str(stop)
+        return None
+
+    def test_a_run_starts_only_without_a_session(self):
+        self.assertIsNone(self.refusal("echo 'Not running.'; exit 3"))
+        self.assertIn("keepwake stop", self.refusal("echo 'Running (pid 7)'"))
+        self.assertIn("It hangs.", self.refusal("echo 'It hangs.' >&2; exit 1"))
+        with self.assertRaises(SystemExit):
+            bench.refuse_running_session(Path("/nonexistent/keepwake"))
+
+
+@unittest.skipUnless(POSIX, "the check runs only on Linux and needs flock")
+class RunningTrayTest(unittest.TestCase):
+    def test_a_run_starts_only_without_a_tray(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as parent, mock.patch.object(bench, "OS", "linux"):
+            bench.refuse_running_tray(parent)
+            folder = Path(parent) / f"keepwake-{os.getuid()}"
+            folder.mkdir()
+            with open(folder / bench.TRAY_LOCK, "wb") as lock:
+                bench.refuse_running_tray(parent)
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(SystemExit, "Quit it"):
+                    bench.refuse_running_tray(parent)
+
+    def test_the_lock_is_where_the_tray_makes_it(self):
+        for path, line in (("keepwake/src/platform/linux/mod.rs", f'SHARED_DIR: &str = "{bench.STATE_PARENT}";'),
+                           ("keepwake/src/platform/linux/mod.rs", 'APP: &str = "keepwake";'),
+                           ("keepwake-tray/src/main.rs", f'TRAY_LOCK: &str = "{bench.TRAY_LOCK}";')):
+            self.assertIn(line, (bench.ROOT / "crates" / path).read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
