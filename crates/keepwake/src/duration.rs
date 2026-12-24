@@ -1,3 +1,5 @@
+use std::path::Path;
+
 pub const MAX_SECS: u64 = 30 * 86_400;
 const MAX_ARG_LEN: usize = 32;
 
@@ -96,8 +98,16 @@ fn too_big(arg: &str) -> String {
 /// Echoes user input safely: every character that a reader cannot see, such as a terminal escape or a
 /// change of the text direction, is escaped. The length is capped.
 pub fn show(s: &str) -> String {
-    s.chars()
-        .take(MAX_ARG_LEN)
+    escape(s.chars().take(MAX_ARG_LEN))
+}
+
+/// Like `show`, but in full, because a cut path would name another file.
+pub fn show_path(path: &Path) -> String {
+    escape(path.to_string_lossy().chars())
+}
+
+fn escape(chars: impl Iterator<Item = char>) -> String {
+    chars
         .flat_map(|c| {
             if c.is_control() || is_format(c) {
                 c.escape_default().collect::<Vec<_>>()

@@ -1,9 +1,9 @@
 use std::ffi::{OsString, c_char, c_int, c_long};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
-use std::io;
+use std::io::{self, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::RawFd;
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -147,9 +147,10 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     match file.try_lock() {
         Ok(()) => {
             let _ = fs::remove_file(dir.join(SOCKET));
-            // The fixed width overwrites every digit of an older number. The lock works without the number,
-            // so a full disk must not stop the session.
-            let _ = file.write_all_at(format!("{:<10}\n", std::process::id()).as_bytes(), 0);
+            // The number of an old session must never count for this one.
+            file.set_len(0)?;
+            // Only messages use the new number, so a failure here does not matter.
+            let _ = writeln!(&file, "{}", std::process::id());
             Ok(Some(Lock {
                 _file: file,
                 _folder: folder,
@@ -160,17 +161,33 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
-pub fn lock_holder(dir: &Path) -> Option<u32> {
-    let file = OpenOptions::new()
+/// The lock file if a session holds the lock, or `None` if the lock is free.
+fn held_lock(dir: &Path) -> io::Result<Option<File>> {
+    let file = match OpenOptions::new()
         .read(true)
         .custom_flags(O_NOFOLLOW)
         .open(dir.join(LOCK))
-        .ok()?;
+    {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
     match file.try_lock_shared() {
-        Err(TryLockError::WouldBlock) => io::read_to_string(file).ok()?.trim().parse().ok(),
-        // The lock is free, so the number is from an old session.
-        _ => None,
+        Ok(()) => Ok(None),
+        Err(TryLockError::WouldBlock) => Ok(Some(file)),
+        Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+pub fn lock_is_free(dir: &Path) -> io::Result<bool> {
+    held_lock(dir).map(|file| file.is_none())
+}
+
+/// The PID of the process that holds the lock. `None` if the lock is free or the PID is not readable.
+pub fn lock_holder(dir: &Path) -> Option<u32> {
+    let file = held_lock(dir).ok()??;
+    let text = io::read_to_string(file).ok()?;
+    // Without its line end, the number is not complete.
+    text.strip_suffix('\n')?.parse().ok()
 }
 
 /// Without this, a script that waits for its pipe or its lock file would wait for the whole session.
@@ -186,8 +203,8 @@ fn close_inherited_on_exec() -> io::Result<()> {
     Ok(())
 }
 
-/// The session takes its own lid lock, so this one only covers the start.
-pub fn spawn_detached(args: &[OsString], _lid: Option<LidBlock>) -> io::Result<Child> {
+/// The session takes its own lid lock, so the caller must keep this one until the session is ready.
+pub fn spawn_detached(args: &[OsString], _lid: &mut Option<LidBlock>) -> io::Result<Child> {
     close_inherited_on_exec()?;
     let mut command = Command::new(std::env::current_exe()?);
     command

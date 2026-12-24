@@ -33,7 +33,8 @@ impl Owned {
     /// # Safety
     /// `raw` is null, or it came from a Create or Copy function and nothing else releases it.
     pub(super) unsafe fn new(raw: CfRef) -> Option<Self> {
-        (!raw.is_null()).then_some(Self(raw))
+        // Not `then_some`: it would create the value in any case, and dropping it would release null.
+        (!raw.is_null()).then(|| Self(raw))
     }
 
     pub(super) fn string(text: &str) -> Option<Self> {
@@ -112,4 +113,15 @@ pub(super) unsafe fn as_i64(value: CfRef) -> Option<i64> {
 pub(super) unsafe fn is_string(value: CfRef, text: &str) -> bool {
     // SAFETY: CFEqual accepts live values of any type.
     Owned::string(text).is_some_and(|t| unsafe { CFEqual(value, t.raw()) != 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_is_not_a_value() {
+        // SAFETY: null is allowed.
+        assert!(unsafe { Owned::new(std::ptr::null()) }.is_none());
+    }
 }

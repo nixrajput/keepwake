@@ -591,9 +591,10 @@ mod tests {
     fn more_than_64_processes_are_watched_to_the_last() {
         const COUNT: usize = 70;
         let dir = Folder::new("many");
-        // A copy with its own name, so no other process matches.
+        // A copy with its own name, so no other process matches, also in a second test run.
         let system = std::env::var_os("SystemRoot").unwrap();
-        let program = dir.0.join("keepwake-test-many.exe");
+        let name = format!("keepwake-test-{}", std::process::id());
+        let program = dir.0.join(format!("{name}.exe"));
         std::fs::copy(PathBuf::from(system).join(r"System32\sort.exe"), &program).unwrap();
         let mut children: Vec<_> = (0..COUNT)
             .map(|_| {
@@ -604,7 +605,7 @@ mod tests {
                     .unwrap()
             })
             .collect();
-        let watch = ProcessWatch::new(&ProcessTarget::Name("keepwake-test-many".into())).unwrap();
+        let watch = ProcessWatch::new(&ProcessTarget::Name(name)).unwrap();
         let mut waiter = Waiter::bind(&dir.0, Some(watch), None).unwrap();
         for child in &mut children[1..] {
             child.kill().unwrap();
