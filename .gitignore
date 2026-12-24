@@ -1,4 +1,11 @@
 /target
+# release/build.sh puts these files here.
+/THIRD-PARTY-LICENSES.txt
+/RUST-LIBRARY-LICENSES.html
+/keepwake
+/keepwake.exe
+/keepwake-tray
+/keepwake-tray.exe
 
 # Editor and OS
 .idea/
@@ -11,11 +18,12 @@ Thumbs.db
 .superpowers/
 .claude/settings.local.json
 
-# Secrets and local databases.
+# Secrets and local databases. The public keys of the releases are committed.
 .env
 .env.*
 !.env.example
 *.pem
+!/release/keys/*.pub.pem
 *.key
 *.p12
 *.pfx
