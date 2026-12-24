@@ -24,7 +24,8 @@ jobs:
           persist-credentials: false
       - name: Compare versions
         env:
-          BASE_REF: ${{ github.base_ref }}
+          # The branch below in a stack has the same version, so compare with the branch under the whole stack.
+          BASE_REF: ${{ github.event.pull_request.stack.base.ref || github.base_ref }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ -f Cargo.toml ] || fail "This PR has no Cargo.toml."
