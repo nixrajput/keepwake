@@ -71,13 +71,20 @@ class GateTest(unittest.TestCase):
         return [line.split()[0] + ("" if not line.startswith("NO ") else " DATA")
                 for line in out.splitlines() if line.startswith(("PASS ", "FAIL ", "NO DATA "))]
 
-    def expect(self, lines, verdict, **runs):
-        """These lines get `verdict`, every other line passes."""
+    def assert_why(self, out, lines, why):
+        """A line can get its verdict for another reason than the one that a test is about."""
+        got = [line for line in out.splitlines() if line.startswith(("PASS ", "FAIL ", "NO DATA "))]
+        for line in lines:
+            self.assertIn(why, got[line])
+
+    def expect(self, lines, verdict, why="", **runs):
+        """These lines get `verdict` and say `why`, every other line passes."""
         code, out = self.gate(**runs)
         want = ["PASS"] * 6
         for line in lines:
             want[line] = verdict
         self.assertEqual((code, self.verdicts(out)), (int(bool(lines)), want), out)
+        self.assert_why(out, lines, why)
 
     def test_good_data_passes_every_line(self):
         self.expect([], "PASS")
@@ -99,8 +106,10 @@ class GateTest(unittest.TestCase):
             for windows, verdict in cases:
                 with self.subTest(metric=metric, windows=windows):
                     self.expect([] if verdict == "PASS" else [line], verdict,
+                                why="has 2 samples, needs 3" if verdict == "NO DATA" else "",
                                 cli={"values": {(metric, "keepwake"): windows}})
-        self.expect([CSW], "NO DATA", cli={"values": {("idle_csw", "caffeinate"): [10, 10]}})
+        self.expect([CSW], "NO DATA", why="caffeinate idle_csw has 2 samples, needs 3",
+                    cli={"values": {("idle_csw", "caffeinate"): [10, 10]}})
 
     def test_one_low_outlier_does_not_hide_a_slow_median(self):
         for metric, count, line in (("active_ms", 30, ACTIVE), ("mem_kb", 3, MEM)):
@@ -115,9 +124,11 @@ class GateTest(unittest.TestCase):
         for metric, tool, count, line in cli:
             with self.subTest(f"{tool} {metric}"):
                 value = 0 if line == KILL9 else 10
-                self.expect([line], "NO DATA", cli={"values": {(metric, tool): [value] * count}})
-        self.expect([TRAY], "NO DATA", tray={"values": {("tray_mem_kb", "keepwake-tray"): [10] * 2}})
-        self.expect([WAKEUPS, CSW], "NO DATA", cli={"meta": {"idle_secs": 599}})
+                self.expect([line], "NO DATA", why=f"{tool} {metric} has {count} samples, needs {count + 1}",
+                            cli={"values": {(metric, tool): [value] * count}})
+        self.expect([TRAY], "NO DATA", why="has 2 samples, needs 3",
+                    tray={"values": {("tray_mem_kb", "keepwake-tray"): [10] * 2}})
+        self.expect([WAKEUPS, CSW], "NO DATA", why="idle window was 599 s", cli={"meta": {"idle_secs": 599}})
 
     def test_impossible_values_never_pass(self):
         positive = [("cli", "active_ms", "keepwake", ACTIVE), ("cli", "mem_kb", "keepwake", MEM),
@@ -129,9 +140,9 @@ class GateTest(unittest.TestCase):
                   for t in ("keepwake", BACKGROUND) for bad in (2, 0.5, -1, "nan")]
         for suite, metric, tool, line, bad in cases:
             with self.subTest(f"{tool} {metric} {bad}"):
-                count = {"active_ms": 30, "kill9_leaked": 10, "kill9_orphans": 10, "idle_wakeups": 1,
-                         "idle_csw": 1}.get(metric, 3)
-                self.expect([line], "NO DATA", **{suite: {"values": {(metric, tool): [bad] * count}}})
+                count = gate.MIN_SAMPLES[metric]  # one less would give NO DATA for the count
+                self.expect([line], "NO DATA", why=f"{tool} {metric} has a value that no measurement can give",
+                            **{suite: {"values": {(metric, tool): [bad] * count}}})
 
     def test_one_leak_or_orphan_fails(self):
         for metric in ("kill9_leaked", "kill9_orphans"):
@@ -141,54 +152,57 @@ class GateTest(unittest.TestCase):
 
     def test_missing_data_never_passes(self):
         cases = {
-            "rival samples gone": ({"drop": [("active_ms", "wakepy")]}, [ACTIVE]),
-            "a probe error": ({"extra": [("error", "keepalive", "active_ms: timeout")]}, [ACTIVE]),
-            "no OS tool wakeups": ({"drop": [("idle_wakeups", "caffeinate")]}, [WAKEUPS]),
-            "no context switches": ({"drop": [("idle_csw", "keepwake")]}, [CSW]),
-            "junk idle window": ({"meta": {"idle_secs": "x"}}, [WAKEUPS, CSW]),
-            "no kill9 rows": ({"drop": [("kill9_leaked", "keepwake")]}, [KILL9]),
-            "no background kill9": ({"drop": [("kill9_leaked", BACKGROUND)]}, [KILL9]),
+            "rival samples gone": ({"drop": [("active_ms", "wakepy")]}, [ACTIVE], "has 0 samples"),
+            "a probe error": ({"extra": [("error", "keepalive", "active_ms: timeout")]}, [ACTIVE],
+                              "keepalive active_ms had errors: timeout"),
+            "no OS tool wakeups": ({"drop": [("idle_wakeups", "caffeinate")]}, [WAKEUPS], "has 0 samples"),
+            "no context switches": ({"drop": [("idle_csw", "keepwake")]}, [CSW], "has 0 samples"),
+            "junk idle window": ({"meta": {"idle_secs": "x"}}, [WAKEUPS, CSW], "idle window was 0 s"),
+            "no kill9 rows": ({"drop": [("kill9_leaked", "keepwake")]}, [KILL9], "has 0 samples"),
+            "no background kill9": ({"drop": [("kill9_leaked", BACKGROUND)]}, [KILL9], "has 0 samples"),
         }
-        for name, (cli, lines) in cases.items():
+        for name, (cli, lines, why) in cases.items():
             with self.subTest(name):
-                self.expect(lines, "NO DATA", cli=cli)
+                self.expect(lines, "NO DATA", why=why, cli=cli)
 
     def test_a_run_that_is_not_this_build_never_passes(self):
         cases = {
-            "stand-in binary": {"subject_version": "wakespike 0.1.0"},
-            "unfinished": {"complete": None},
-            "not built by bench.py": {"build": "external"},
-            "no build row": {"build": None},
-            "another commit": {"commit": "0ld"},
-            "no commit": {"commit": None},
-            "uncommitted changes": {"dirty": 1},
-            "old pins": {"pins": json.dumps({"wakepy": "0.1"})},
-            "other arguments": {"keepwake_args": "start -d 1h"},
-            "no binary hash": {"sha256_keepwake": None},
+            "stand-in binary": ({"subject_version": "wakespike 0.1.0"}, "did not measure keepwake"),
+            "unfinished": ({"complete": None}, "did not finish"),
+            "not built by bench.py": ({"build": "external"}, "did not build"),
+            "no build row": ({"build": None}, "did not build"),
+            "another commit": ({"commit": "0ld"}, "not from a clean tree at the commit"),
+            "no commit": ({"commit": None}, "not from a clean tree at the commit"),
+            "uncommitted changes": ({"dirty": 1}, "not from a clean tree at the commit"),
+            "old pins": ({"pins": json.dumps({"wakepy": "0.1"})}, "other competitor versions"),
+            "other arguments": ({"keepwake_args": "start -d 1h"}, "did not start keepwake with"),
+            "no binary hash": ({"sha256_keepwake": None}, "no binary hash"),
         }
-        for name, meta in cases.items():
+        for name, (meta, why) in cases.items():
             with self.subTest(name):
                 code, out = self.gate(cli={"meta": meta}, suites=("cli",))
                 self.assertEqual((code, self.verdicts(out)), (1, ["NO DATA"] * 6), out)
+                self.assert_why(out, [MEM, ACTIVE, WAKEUPS, CSW, KILL9], why)
 
     def test_cli_and_tray_of_two_builds_never_pass(self):
         for key in ("sha256_keepwake", "sha256_keepwake-tray"):
             with self.subTest(key):
-                self.expect([MEM, ACTIVE, WAKEUPS, CSW, KILL9, TRAY], "NO DATA", tray={"meta": {key: "other"}})
+                self.expect([MEM, ACTIVE, WAKEUPS, CSW, KILL9, TRAY], "NO DATA", why="different builds",
+                            tray={"meta": {key: "other"}})
 
     def test_a_loaded_machine_gives_no_result(self):
         lines = {"cli": [MEM, ACTIVE, WAKEUPS, CSW, KILL9], "tray": [TRAY]}
         for suite, phases in LOAD_PHASES.items():
             for phase in phases:
-                for name, run in {
+                for name, (why, run) in {
                     # 0.26 is literal, so that a looser limit in the gate fails here.
-                    "high once": {"values": {("load", phase): [0.1, 0.26, 0.1]}},
-                    "never recorded": {"drop": [("load", phase)]},
-                    "junk": {"values": {("load", phase): ["nan"]}},
-                    "negative": {"values": {("load", phase): [-1]}},
+                    "high once": ("the machine was loaded", {"values": {("load", phase): [0.1, 0.26, 0.1]}}),
+                    "never recorded": ("no usable load record", {"drop": [("load", phase)]}),
+                    "junk": ("no usable load record", {"values": {("load", phase): ["nan"]}}),
+                    "negative": ("no usable load record", {"values": {("load", phase): [-1]}}),
                 }.items():
                     with self.subTest(f"{suite} {phase} {name}"):
-                        self.expect(lines[suite], "NO DATA", **{suite: run})
+                        self.expect(lines[suite], "NO DATA", why=why, **{suite: run})
                 with self.subTest(f"{suite} {phase} at the limit"):
                     self.expect([], "PASS", **{suite: {"values": {("load", phase): [0.25]}}})
 
@@ -210,7 +224,7 @@ class GateTest(unittest.TestCase):
     def test_two_runs_of_one_suite_are_refused(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
             dirs = [run_dir(root, "cli"), run_dir(other, "cli")]
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(SystemExit, "two macos cli runs"):
                 gate.main(dirs)
 
 
