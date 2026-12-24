@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -40,9 +40,19 @@ impl Drop for TempDir {
     }
 }
 
-fn sleeper(arg0: Option<&Path>) -> Child {
-    let program = arg0.unwrap_or(Path::new("sleep"));
-    let child = Command::new(program).arg("60").spawn().unwrap();
+/// Runs for a minute. `copy` is a path from `copy_of_this_program`.
+fn sleeper(copy: Option<&Path>) -> Child {
+    let program = copy.unwrap_or(Path::new("sleep"));
+    let mut command = Command::new(program);
+    match copy {
+        Some(_) => command.args(child_args("child_waits_for_its_end")),
+        None => command.arg("60"),
+    };
+    let child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     // On a busy machine, `spawn` can return before the kernel sets the new name.
     let name = program.file_name().unwrap().to_str().unwrap();
     let comm = format!("/proc/{}/comm", child.id());
@@ -420,12 +430,14 @@ fn watch_reports_the_exit_of_a_pid_once() {
     ));
 }
 
-fn copy_of_sleep(tmp: &TempDir, name: &str) -> PathBuf {
+/// Not a copy of `sleep`: on some systems that is one program for many commands, which only runs under
+/// the names that it knows.
+fn copy_of_this_program(tmp: &TempDir, name: &str) -> PathBuf {
     let path = tmp.0.join(name);
     // `cp` in a child: a file that this process wrote can fail to run with "text file busy".
     assert!(
         Command::new("cp")
-            .arg("/usr/bin/sleep")
+            .arg(std::env::current_exe().unwrap())
             .arg(&path)
             .status()
             .unwrap()
@@ -437,7 +449,7 @@ fn copy_of_sleep(tmp: &TempDir, name: &str) -> PathBuf {
 #[test]
 fn watch_waits_for_every_process_with_the_name() {
     let tmp = TempDir::new();
-    let exe = copy_of_sleep(&tmp, "zz-two");
+    let exe = copy_of_this_program(&tmp, "zz-two");
     let (first, second) = (sleeper(Some(&exe)), sleeper(Some(&exe)));
     let watch = ProcessWatch::new(&ProcessTarget::Name("zz-two".into())).unwrap();
     let mut waiter = Waiter::bind(&tmp.0, Some(watch), None).unwrap();
@@ -465,7 +477,7 @@ fn watch_waits_for_every_process_with_the_name() {
 #[test]
 fn watch_matches_a_long_name_exactly() {
     let tmp = TempDir::new();
-    let exe = copy_of_sleep(&tmp, "zz-a-name-over-fifteen");
+    let exe = copy_of_this_program(&tmp, "zz-a-name-over-fifteen");
     let child = sleeper(Some(&exe));
     let find = |name: &str| ProcessWatch::new(&ProcessTarget::Name(name.into())).is_ok();
     assert!(find("zz-a-name-over-fifteen"));
@@ -554,7 +566,7 @@ fn child_starts_another_child() {
 }
 
 #[test]
-#[ignore = "runs as the child of child_starts_another_child"]
+#[ignore = "runs as the child of other tests"]
 fn child_waits_for_its_end() {
     writeln!(io::stderr(), "ready").unwrap();
     thread::sleep(Duration::from_secs(60));
