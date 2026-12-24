@@ -685,13 +685,7 @@ pub fn stop() -> Result<Option<u32>, String> {
         }
         thread::sleep(EXIT_POLL);
     };
-    let mut request = ask(&dir, Request::Stop(pid));
-    // A session of a version without the PID in this request. A later session has another PID in its lock.
-    if matches!(&request, Ok(Some(reply)) if reply == REPLY_ERROR)
-        && platform::lock_holder(&dir) == pid
-    {
-        request = ask(&dir, Request::Stop(None));
-    }
+    let request = ask(&dir, Request::Stop(pid));
     // The session may end by itself at this moment, so the lock decides, not the reply. Another command
     // can take the lock at once, so a new holder also means that the session has ended.
     let has_ended = || {
@@ -1353,41 +1347,6 @@ pub(crate) mod tests {
         });
         assert_eq!(stop(), Ok(Some(std::process::id())));
         assert!(!next.join().unwrap(), "the next session was stopped");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn stop_ends_a_session_of_a_version_without_the_pid() {
-        let dir = TempDir::new("version");
-        computer::set(computer::Fake {
-            dir: dir.0.clone(),
-            ..Default::default()
-        });
-        let lock = platform::lock(&dir.0).unwrap().unwrap();
-        let mut waiter = Waiter::bind(&dir.0, None, None).unwrap();
-        let status = options(Limit::For(60)).status(std::process::id(), clock::now());
-        let session = thread::spawn(move || {
-            while let Ok(Event::Request(mut client)) =
-                waiter.wait(clock::after(Duration::from_secs(2)))
-            {
-                let line = client.read_request().unwrap();
-                let reply = match &line[..] {
-                    b"status\n" => status.to_line(),
-                    b"stop\n" => REPLY_OK.into(),
-                    _ => REPLY_ERROR.into(),
-                };
-                client.reply(&reply).unwrap();
-                if reply == REPLY_OK {
-                    drop((client, waiter, lock));
-                    return true;
-                }
-            }
-            false
-        });
-        let started = Instant::now();
-        assert_eq!(stop(), Ok(Some(std::process::id())));
-        assert!(started.elapsed() < Duration::from_secs(1));
-        assert!(session.join().unwrap());
     }
 
     #[cfg(unix)]

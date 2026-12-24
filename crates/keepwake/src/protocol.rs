@@ -13,8 +13,8 @@ const VERSION: &str = "1";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     Status,
-    /// Ends the session with this PID, or any session. Another session replies `REPLY_ERROR` and goes on,
-    /// and so does a session of a version without the PID.
+    /// Ends the session with this PID. Another session replies `REPLY_ERROR` and goes on. `None` is for a
+    /// session that hangs and whose PID is not known.
     Stop(Option<u32>),
     /// Asks if the desktop holds the request. A session of a version without it replies `REPLY_ERROR`.
     Desktop,
@@ -157,7 +157,6 @@ mod tests {
     fn parses_only_exact_requests() {
         for (line, request) in [
             ("status\n", Request::Status),
-            // An older version sends this form.
             ("stop\n", Request::Stop(None)),
             ("stop 4294967295\n", Request::Stop(Some(u32::MAX))),
             ("desktop\n", Request::Desktop),
