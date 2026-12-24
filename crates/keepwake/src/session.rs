@@ -1337,21 +1337,26 @@ pub(crate) mod tests {
         let _lock = platform::lock(&dir.0).unwrap().unwrap();
         let mut waiter = Waiter::bind(&dir.0, None, None).unwrap();
         let mut status = options(Limit::For(60)).status(std::process::id(), clock::now());
-        let next = thread::spawn({
-            let dir = dir.0.clone();
-            move || {
+        let done = std::sync::atomic::AtomicBool::new(false);
+        thread::scope(|scope| {
+            let next = scope.spawn(|| {
                 let mut stopped = false;
-                let end = clock::after(Duration::from_secs(1));
-                while let Ok(Event::Request(mut client)) = waiter.wait(end) {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let Ok(Event::Request(mut client)) = waiter.wait(clock::after(EXIT_POLL))
+                    else {
+                        continue;
+                    };
                     stopped |= serve(&mut client, &status, false);
                     status.pid = NEXT_PID;
-                    std::fs::write(dir.join("lock"), format!("{NEXT_PID}\n")).unwrap();
+                    std::fs::write(dir.0.join("lock"), format!("{NEXT_PID}\n")).unwrap();
                 }
                 stopped
-            }
+            });
+            let result = stop();
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(result, Ok(Some(std::process::id())));
+            assert!(!next.join().unwrap(), "the next session was stopped");
         });
-        assert_eq!(stop(), Ok(Some(std::process::id())));
-        assert!(!next.join().unwrap(), "the next session was stopped");
     }
 
     /// A full disk can refuse every change of the lock file, and so do these permissions.
