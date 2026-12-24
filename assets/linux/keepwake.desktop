@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=keepwake
+Comment=Keep the computer awake for a set time
+Exec=keepwake-tray
+Icon=keepwake
+Terminal=false
+Categories=Utility;
+Keywords=awake;sleep;power;lid;
+StartupWMClass=keepwake

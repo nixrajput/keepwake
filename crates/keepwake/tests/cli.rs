@@ -55,7 +55,7 @@ fn help_and_version_exit_with_0() {
     assert!(text(&bare.stdout).contains("Usage:"));
     assert_eq!(plain(&["--help"]).stdout, bare.stdout);
     assert_eq!(plain(&["help"]).stdout, bare.stdout);
-    for command in ["start", "status", "stop", "completions"] {
+    for command in ["start", "status", "stop", "tray", "completions"] {
         let help = plain(&["help", command]);
         assert_eq!(help.status.code(), Some(0));
         assert!(text(&help.stdout).contains(&format!("keepwake {command}")));
@@ -80,6 +80,7 @@ fn bad_arguments_exit_with_2() {
         &["start", "--nope", "1h"],
         &["status", "now"],
         &["stop", "now"],
+        &["tray", "now"],
         &["completions", "tcsh"],
         &["help", "nope"],
         &["\u{1b}[2J"],
@@ -752,5 +753,22 @@ mod macos {
         home.wait_for(0);
         home.expect(0, &["stop"]);
         assert_eq!(child.wait().unwrap().code(), Some(0));
+    }
+
+    #[test]
+    fn tray_starts_from_the_same_folder() {
+        let home = Home::new();
+        let bin = home.0.join("keepwake");
+        fs::copy(BIN, &bin).unwrap();
+        let tray = || Command::new(&bin).arg("tray").output().unwrap();
+        let missing = tray();
+        assert_eq!(missing.status.code(), Some(1));
+        assert!(text(&missing.stderr).contains("keepwake-tray"));
+
+        let script = home.0.join("keepwake-tray");
+        fs::write(&script, "#!/bin/sh\ntouch \"$(dirname \"$0\")/started\"\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(tray().status.code(), Some(0));
+        until(|| home.0.join("started").exists());
     }
 }

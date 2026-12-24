@@ -1,7 +1,7 @@
 Register-ArgumentCompleter -Native -CommandName keepwake -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
 
-    $commands = 'start', 'status', 'stop', 'completions', 'help'
+    $commands = 'start', 'status', 'stop', 'tray', 'completions', 'help'
     $help = '-h', '--help'
     # The words before the one that the cursor is on.
     $before = @($commandAst.CommandElements |
@@ -19,7 +19,7 @@ Register-ArgumentCompleter -Native -CommandName keepwake -ScriptBlock {
             }
             'completions' { if ($before.Count -eq 2) { 'bash', 'zsh', 'fish', 'powershell' + $help } }
             'help' { if ($before.Count -eq 2) { $commands } }
-            { $_ -in 'status', 'stop' } { $help }
+            { $_ -in 'status', 'stop', 'tray' } { $help }
         }
     }
     $words | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
