@@ -40,6 +40,16 @@ impl Drop for TempDir {
     }
 }
 
+/// Other tests start programs, and each one holds copies of all descriptors until its exec.
+/// So a closed lock or socket can stay open for a moment.
+fn soon(mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + LONG;
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Runs for a minute. `copy` is a path from `copy_of_this_program`.
 fn sleeper(copy: Option<&Path>) -> Child {
     let program = copy.unwrap_or(Path::new("sleep"));
@@ -147,7 +157,7 @@ fn a_session_keeps_the_cleaner_of_old_files_out() {
     // systemd-tmpfiles asks for this lock, and skips the folder without it.
     assert!(folder.try_lock().is_err());
     drop(held);
-    folder.try_lock().unwrap();
+    soon(|| folder.try_lock().is_ok());
 }
 
 #[test]
@@ -181,7 +191,7 @@ fn lock_has_one_holder() {
     assert!(held.is_some());
     assert!(lock(&tmp.0).unwrap().is_none());
     drop(held);
-    assert!(lock(&tmp.0).unwrap().is_some());
+    soon(|| lock(&tmp.0).unwrap().is_some());
 }
 
 #[test]
@@ -199,11 +209,15 @@ fn lock_holder_is_the_process_that_holds_the_lock() {
     // A longer number from an old session must not leave digits behind.
     tmp.file("lock", "4294967295\n");
     assert_eq!(lock_holder(&tmp.0), None, "old number");
-    let held = lock(&tmp.0).unwrap();
+    let mut held = None;
+    soon(|| {
+        held = lock(&tmp.0).unwrap();
+        held.is_some()
+    });
     assert!(lock(&tmp.0).unwrap().is_none());
     assert_eq!(lock_holder(&tmp.0), Some(std::process::id()));
     drop(held);
-    assert_eq!(lock_holder(&tmp.0), None, "released");
+    soon(|| lock_holder(&tmp.0).is_none());
 }
 
 // Control socket.
@@ -215,8 +229,9 @@ fn request_without_a_session_is_none() {
     drop(Waiter::bind(&tmp.0, None, None).unwrap());
     assert_eq!(request(&tmp.0, "status\n").unwrap(), None, "ended");
     drop(UnixListener::bind(tmp.0.join("ctl.sock")).unwrap());
-    let error = request(&tmp.0, "status\n").unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+    soon(|| {
+        request(&tmp.0, "status\n").is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
+    });
     drop(lock(&tmp.0).unwrap().unwrap());
     assert_eq!(request(&tmp.0, "status\n").unwrap(), None, "old socket");
 }
