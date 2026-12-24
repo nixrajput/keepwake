@@ -11,15 +11,14 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileDispositionInfo, GetFinalPathNameByHandleW, SetFileInformationByHandle,
 };
 
-use super::pure::{Saved, marker_line, parse_marker};
+use super::pure::{MAX_MARKER, Saved, marker_line, parse_marker};
 use super::security::{Descriptor, check, wide};
+use crate::duration::show_path;
 
 const FOLDER: &str = "keepwake";
 const FILE: &str = "lid-restore";
-/// Room for more than 10,000 plan switches in one session.
-const MAX_SIZE: u64 = 1 << 20;
 /// The longest path that Windows has, in UTF-16 units.
-const MAX_PATH_UNITS: usize = 1 << 15;
+pub const MAX_PATH_UNITS: usize = 1 << 15;
 /// Any user of this computer may have to restore the lid, so every signed-in user may read, change and
 /// delete the marker (0x1301bf, "Modify"). By default they may all change the lid setting itself too.
 const FOLDER_ACCESS: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)";
@@ -50,7 +49,7 @@ impl Marker {
             Ok(file) => marker
                 .file
                 .insert(file)
-                .take(MAX_SIZE)
+                .take(MAX_MARKER + 1)
                 .read_to_end(&mut text)
                 .map_err(|e| marker.about("read", e))?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
@@ -58,8 +57,8 @@ impl Marker {
         };
         let plans = parse_marker(&text).ok_or_else(|| {
             format!(
-                "{} is damaged. Check the lid setting in the Windows power options, then delete this file.",
-                marker.path.display()
+                "{} is damaged or too large. Check the lid setting in the Windows power options, then delete this file.",
+                show_path(&marker.path)
             )
         })?;
         Ok((marker, plans))
@@ -72,7 +71,14 @@ impl Marker {
                 self.file = Some(self.open_file(true)?);
             }
             let mut file = self.file.as_ref().expect("it was just set");
-            file.write_all(marker_line(saved).as_bytes())?;
+            let line = marker_line(saved);
+            // The next guard refuses a larger file, and could then restore nothing.
+            if file.metadata()?.len() + line.len() as u64 > MAX_MARKER {
+                return Err(io::Error::other(
+                    "it is full, because the power plan changed too often. Start the session again",
+                ));
+            }
+            file.write_all(line.as_bytes())?;
             file.sync_all()
         };
         write().map_err(|e| self.about("write", e))
@@ -93,11 +99,11 @@ impl Marker {
             return format!(
                 "Windows does not let this account {action} {}. Ask an administrator to check the lid \
                  setting in the Windows power options and then delete the folder {}.",
-                self.path.display(),
-                folder.display()
+                show_path(&self.path),
+                show_path(folder)
             );
         }
-        format!("Cannot {action} {}: {e}.", self.path.display())
+        format!("Cannot {action} {}: {e}.", show_path(&self.path))
     }
 
     fn open_file(&self, new: bool) -> io::Result<File> {
@@ -193,6 +199,34 @@ mod tests {
         assert_eq!(plans, [plan(1), plan(2)]);
         marker.delete().unwrap();
         assert!(!path.exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_marker_never_grows_beyond_its_limit_and_a_larger_one_stays() {
+        let base = std::env::temp_dir().join(format!("keepwake-{}-large", std::process::id()));
+        let path = base.join(FOLDER).join(FILE);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let plan = Saved {
+            scheme: 1,
+            ac: 1,
+            dc: 2,
+        };
+        let line = marker_line(plan);
+        let room = MAX_MARKER as usize / line.len();
+        std::fs::write(&path, line.repeat(room - 1)).unwrap();
+        let (mut marker, plans) = Marker::open(path.clone()).unwrap();
+        assert_eq!(plans, [plan]);
+        marker.add(plan).unwrap();
+        assert!(marker.add(plan).unwrap_err().contains("full"));
+        drop(marker);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), line.repeat(room));
+        assert!(Marker::open(path.clone()).is_ok());
+
+        let large = line.repeat(room + 1);
+        std::fs::write(&path, &large).unwrap();
+        assert!(Marker::open(path.clone()).err().unwrap().contains("large"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), large);
         std::fs::remove_dir_all(base).unwrap();
     }
 

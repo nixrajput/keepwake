@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::args::HOLD;
 use crate::clock;
-use crate::duration;
+use crate::duration::{self, show_path};
 use crate::early_end::{self, Cause, EarlyEnd};
 use crate::platform::{
     self, Battery, Child, Conn, Event, LidBlock, ProcessTarget, ProcessWatch, Waiter,
@@ -230,13 +230,7 @@ pub fn run(
     on_ready: impl FnOnce(&Status),
 ) -> Result<EndReason, StartError> {
     check_lid_power(options)?;
-    let end = hold(options, computer::take_lid, on_ready)?;
-    // The end of the session already waited for the guard.
-    if options.lid && computer::lid_changed() {
-        let text = lid_not_back(computer::lid_left_changed());
-        return Err(StartError::Runtime(text.into()));
-    }
-    Ok(end)
+    hold(options, computer::take_lid, on_ready)
 }
 
 /// Entry of the hidden `__hold` command: the detached session.
@@ -255,7 +249,8 @@ fn hold(
     // First, so that a process that exits during the start still ends the session.
     let watch = options.watch()?;
     let dir = state_dir().map_err(StartError::Runtime)?;
-    // Drop order matters: the socket goes first, then the blocks, and the lock last.
+    // The end below, and the drop order after an error: the socket goes first, then the blocks, and the
+    // lock last.
     let _lock = take_lock(&dir)?;
     let power = if options.lid {
         Some(PowerCheck {
@@ -277,7 +272,7 @@ fn hold(
     let mut waiter = Waiter::bind(&dir, watch, lid.as_ref()).map_err(|e| {
         StartError::Runtime(format!(
             "Cannot wait for the end or for commands in {}: {e}.",
-            dir.display()
+            show_path(&dir)
         ))
     })?;
 
@@ -286,7 +281,7 @@ fn hold(
     early_end::delete(&dir).map_err(|e| {
         StartError::Runtime(format!(
             "Cannot delete the report of the last session in {}: {e}.",
-            dir.display()
+            show_path(&dir)
         ))
     })?;
     let mut status = options.status(std::process::id(), clock::now());
@@ -310,6 +305,12 @@ fn hold(
             early_end::save(&dir, &EarlyEnd { at, cause })
         }
     };
+    drop((waiter, block));
+    // The guard answers for this session. A marker alone can belong to a session that came after it.
+    if !lid.is_none_or(LidBlock::restore) && computer::lid_changed() && end.is_ok() {
+        let text = lid_not_back(computer::lid_left_changed());
+        return Err(StartError::Runtime(text.into()));
+    }
     end
 }
 
@@ -411,14 +412,15 @@ fn serve(client: &mut Conn, status: &Status, desktop_lost: bool) -> bool {
     let Ok(line) = client.read_request() else {
         return false;
     };
-    let request = Request::parse(&line);
+    let request = Request::parse(&line)
+        .filter(|r| !matches!(r, Request::Stop(Some(pid)) if *pid != status.pid));
     let _ = match request {
         Some(Request::Status) => client.reply(&status.to_line()),
         Some(Request::Desktop) if desktop_lost => client.reply(REPLY_LOST),
-        Some(Request::Stop | Request::Desktop) => client.reply(REPLY_OK),
+        Some(Request::Stop(_) | Request::Desktop) => client.reply(REPLY_OK),
         None => client.reply(REPLY_ERROR),
     };
-    request == Some(Request::Stop)
+    matches!(request, Some(Request::Stop(_)))
 }
 
 fn power_problem(
@@ -470,15 +472,16 @@ pub fn start_background(options: &StartOptions) -> Result<Option<Status>, StartE
     check_lid_power(options)?;
     let dir = state_dir().map_err(StartError::Runtime)?;
     // Only a look: the session takes the lock itself.
-    take_lock(&dir)?;
-    let lid = options
+    unless_running(&dir, || Ok(platform::lock_is_free(&dir)?.then_some(())))?;
+    // On Linux, it stays here until the session has its own or has failed.
+    let mut lid = options
         .lid
         .then(computer::take_lid)
         .transpose()
         .map_err(StartError::Lid)?;
     let runtime =
         |e: io::Error| StartError::Runtime(format!("Cannot start the background session: {e}."));
-    let mut child = platform::spawn_detached(&options.to_hold_args(), lid).map_err(runtime)?;
+    let mut child = platform::spawn_detached(&options.to_hold_args(), &mut lid).map_err(runtime)?;
     let deadline = Instant::now() + READY_TIMEOUT;
     while Instant::now() < deadline {
         if let Ok(Some(status)) = ask_status(&dir)
@@ -535,10 +538,24 @@ fn already_running(dir: &Path) -> StartError {
 }
 
 fn take_lock(dir: &Path) -> Result<platform::Lock, StartError> {
+    unless_running(dir, || platform::lock(dir))
+}
+
+/// Tries `attempt` for a moment. `None` from it means that the lock is held.
+fn unless_running<T>(
+    dir: &Path,
+    attempt: impl Fn() -> io::Result<Option<T>>,
+) -> Result<T, StartError> {
     let deadline = Instant::now() + LOCK_PATIENCE;
     loop {
-        if let Some(lock) = lock(dir)? {
-            return Ok(lock);
+        let result = attempt().map_err(|e| {
+            StartError::Runtime(format!(
+                "Cannot use the lock file in {}: {e}.",
+                show_path(dir)
+            ))
+        })?;
+        if let Some(value) = result {
+            return Ok(value);
         }
         let error = already_running(dir);
         if matches!(error, StartError::AlreadyRunning(Some(_), _)) || Instant::now() >= deadline {
@@ -552,17 +569,8 @@ fn state_dir() -> Result<PathBuf, String> {
     computer::state_dir().map_err(|e| format!("Cannot use the state folder: {e}"))
 }
 
-fn lock(dir: &Path) -> Result<Option<platform::Lock>, StartError> {
-    platform::lock(dir).map_err(|e| {
-        StartError::Runtime(format!(
-            "Cannot use the lock file in {}: {e}.",
-            dir.display()
-        ))
-    })
-}
-
 fn lock_is_free(dir: &Path) -> bool {
-    platform::lock(dir).is_ok_and(|lock| lock.is_some())
+    platform::lock_is_free(dir).unwrap_or(false)
 }
 
 /// A session closes a connection without a reply when it exits, or when the request came too late.
@@ -570,7 +578,7 @@ fn lock_is_free(dir: &Path) -> bool {
 fn ask(dir: &Path, request: Request) -> io::Result<Option<String>> {
     let mut attempt = 1;
     loop {
-        let error = match platform::request(dir, request.line()) {
+        let error = match platform::request(dir, &request.line()) {
             Ok(Some(reply)) if reply.is_empty() => io::ErrorKind::ConnectionReset.into(),
             // Without a session, this is only the old socket of one that died.
             Err(e) if e.kind() == io::ErrorKind::ConnectionRefused && lock_is_free(dir) => {
@@ -682,7 +690,7 @@ pub fn stop() -> Result<Option<u32>, String> {
         }
         thread::sleep(EXIT_POLL);
     };
-    let request = ask(&dir, Request::Stop);
+    let request = ask(&dir, Request::Stop(pid));
     // The session may end by itself at this moment, so the lock decides, not the reply. Another command
     // can take the lock at once, so a new holder also means that the session has ended.
     let has_ended = || {
@@ -961,6 +969,8 @@ pub(crate) mod tests {
             pub overheating: Option<bool>,
             pub lid_changed: bool,
             pub lid_left_changed: bool,
+            #[cfg(target_os = "macos")]
+            pub guard_dies: bool,
         }
 
         thread_local! {
@@ -1007,7 +1017,7 @@ pub(crate) mod tests {
 
         #[cfg(target_os = "macos")]
         pub fn take_lid() -> Result<LidBlock, String> {
-            Ok(LidBlock::with_fake_guard())
+            Ok(LidBlock::with_fake_guard(!fake().guard_dies))
         }
 
         #[cfg(not(target_os = "macos"))]
@@ -1140,14 +1150,20 @@ pub(crate) mod tests {
     fn a_foreground_session_reports_a_lid_setting_that_is_not_back() {
         let mut options = options(Limit::For(1));
         options.lid = true;
-        for (name, lid_changed) in [("run0", false), ("run1", true)] {
+        for (name, lid_changed, guard_dies) in [
+            ("run0", false, false),
+            // A later session has changed the setting again.
+            ("run1", true, false),
+            ("run2", true, true),
+        ] {
             let dir = TempDir::new(name);
             computer::set(computer::Fake {
                 dir: dir.0.clone(),
                 lid_changed,
+                guard_dies,
                 ..Default::default()
             });
-            let expected = if lid_changed {
+            let expected = if guard_dies {
                 Err(StartError::Runtime(lid_not_back(false).into()))
             } else {
                 Ok(EndReason::TimeUp)
@@ -1222,7 +1238,7 @@ pub(crate) mod tests {
             });
             let status = ask_status(&dir.0).unwrap().unwrap();
             let lost = ask_desktop_lost(&dir.0);
-            ask(&dir.0, Request::Stop).unwrap();
+            ask(&dir.0, Request::Stop(None)).unwrap();
             (status.display, lost)
         })
     }
@@ -1307,6 +1323,75 @@ pub(crate) mod tests {
         assert_eq!(stop_with("next1", true, Some(false), true).0, not_back);
         // The new session changed the setting again, so nothing is wrong.
         assert_eq!(stop_with("next2", true, Some(true), true).0, stopped);
+    }
+
+    /// The first session ends by itself after it answered `status`, and the next one takes its place.
+    #[cfg(unix)]
+    #[test]
+    fn stop_leaves_a_session_alone_that_started_after_the_look() {
+        let dir = TempDir::new("race");
+        computer::set(computer::Fake {
+            dir: dir.0.clone(),
+            ..Default::default()
+        });
+        let _lock = platform::lock(&dir.0).unwrap().unwrap();
+        let mut waiter = Waiter::bind(&dir.0, None, None).unwrap();
+        let mut status = options(Limit::For(60)).status(std::process::id(), clock::now());
+        let next = thread::spawn({
+            let dir = dir.0.clone();
+            move || {
+                let mut stopped = false;
+                let end = clock::after(Duration::from_secs(1));
+                while let Ok(Event::Request(mut client)) = waiter.wait(end) {
+                    stopped |= serve(&mut client, &status, false);
+                    status.pid = NEXT_PID;
+                    std::fs::write(dir.join("lock"), format!("{NEXT_PID}\n")).unwrap();
+                }
+                stopped
+            }
+        });
+        assert_eq!(stop(), Ok(Some(std::process::id())));
+        assert!(!next.join().unwrap(), "the next session was stopped");
+    }
+
+    /// A full disk can refuse every change of the lock file, and so do these permissions.
+    #[cfg(unix)]
+    #[test]
+    fn stop_and_status_need_no_change_of_the_lock_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TempDir::new("look");
+        computer::set(computer::Fake {
+            dir: dir.0.clone(),
+            lid_changed: true,
+            lid_left_changed: true,
+            ..Default::default()
+        });
+        let lock = platform::lock(&dir.0).unwrap().unwrap();
+        let file = dir.0.join("lock");
+        std::fs::set_permissions(&file, PermissionsExt::from_mode(0o400)).unwrap();
+        let mut waiter = Waiter::bind(&dir.0, None, None).unwrap();
+        let mut running = options(Limit::For(60)).status(std::process::id(), clock::now());
+        running.lid = true;
+        let session = thread::spawn(move || {
+            while let Ok(Event::Request(mut client)) = waiter.wait(None) {
+                if serve(&mut client, &running, false) {
+                    break;
+                }
+            }
+            drop((waiter, lock));
+        });
+        let started = Instant::now();
+        // After this answer, the command line restores the lid setting that a dead guard left.
+        assert_eq!(stop(), Ok(Some(std::process::id())));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        session.join().unwrap();
+        // The socket of a session that was killed.
+        drop(std::os::unix::net::UnixListener::bind(dir.0.join("ctl.sock")).unwrap());
+        assert!(wait_until(LID_TIMEOUT, || stop() == Ok(None)));
+        assert_eq!(status(), Ok(None));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert_eq!(text, format!("{}\n", std::process::id()));
     }
 
     #[cfg(unix)]

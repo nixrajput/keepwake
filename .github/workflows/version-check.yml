@@ -36,7 +36,8 @@ jobs:
           base=0.0.0
           if git cat-file -e "origin/$BASE_REF:Cargo.toml" 2>/dev/null; then
             git worktree add --quiet --detach "$RUNNER_TEMP/base" "origin/$BASE_REF"
-            base=$(bash release/version.sh "$RUNNER_TEMP/base") || fail "The version on $BASE_REF is not valid."
+            # Each branch reads its own version, because the packages that the script expects can differ.
+            base=$(bash "$RUNNER_TEMP/base/release/version.sh" "$RUNNER_TEMP/base") || fail "The version on $BASE_REF is not valid."
           fi
 
           echo "base=$base  pr=$pr"

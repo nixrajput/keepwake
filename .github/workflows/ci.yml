@@ -26,6 +26,8 @@ jobs:
         with:
           fetch-depth: 0 # need the base branch to list the changed files
           persist-credentials: false
+      - name: Test the script of the next step
+        run: bash .github/test-code-changed.sh
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
