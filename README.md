@@ -281,6 +281,7 @@ polkit.addRule(function (action, subject) {
 - If somebody sets the clock back and the computer then sleeps, a session can end late, by the length of that change at most.
 - Some programs end everything that they started when they close. In a terminal of such a program, `--lid` fails with exit code 5. Use another terminal then.
 - keepwake cannot always see if such a program started it. `start --lid` then prints a warning and continues. If that program closes and ends the session and its lid guard, the lid setting stays changed until you run `keepwake stop`.
+- The tray does not show this warning. The same can happen to a session that you start from the tray.
 
 ## Is this for you
 
