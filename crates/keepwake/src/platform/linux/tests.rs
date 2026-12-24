@@ -700,13 +700,14 @@ fn two_batteries_count_by_size() {
         })
     );
     fs::remove_file(tmp.0.join("BAT0/energy_full")).unwrap();
-    assert_eq!(
-        battery_in(&tmp.0),
-        Some(Battery {
-            percent: 10,
-            on_ac: false
-        })
-    );
+    let equal = Some(Battery {
+        percent: 10,
+        on_ac: false,
+    });
+    assert_eq!(battery_in(&tmp.0), equal);
+    // One size in microampere-hours and one in microwatt-hours cannot be compared.
+    tmp.file("BAT0/charge_full", "2000000\n");
+    assert_eq!(battery_in(&tmp.0), equal);
 }
 
 fn zone(tmp: &TempDir, name: &str, temp: &str, kind: &str, trip: &str) {

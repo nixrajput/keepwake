@@ -256,9 +256,9 @@ async fn ask_desktop(bus: Connection, display: bool) -> zbus::Result<Request> {
 
 enum State {
     Held(Connection),
-    /// No service has the request, or at least one forgot it. Then another one may still hold it through
-    /// this connection.
-    Lost(Option<Connection>),
+    /// No service has the request, or at least one forgot it. Holds the connection on which the thread
+    /// waits, and one through which another service may still hold a part of a lost request.
+    Lost(Vec<Connection>),
     /// The session ended.
     Ended,
 }
@@ -289,17 +289,21 @@ impl DesktopBlock {
                         .into(),
                 );
             }
-            _ => State::Lost(None),
+            _ => State::Lost(request.iter().map(|request| request.bus.clone()).collect()),
         };
         let state = Arc::new(Mutex::new(first));
         let block = Self(Arc::clone(&state));
         thread::spawn(move || {
+            let mut lost = None;
             loop {
                 let pause = if let Some(request) = &mut request {
-                    // Without a change, this waits for ever and wakes nobody.
+                    // Without a change, this waits until the block is dropped and wakes nobody.
                     block_on(request.changed());
-                    if request.held && !change(&state, State::Lost(Some(request.bus.clone()))) {
-                        return;
+                    if request.held {
+                        lost = Some(request.bus.clone());
+                        if !change(&state, State::Lost(vec![request.bus.clone()])) {
+                            return;
+                        }
                     }
                     timing.settle
                 } else {
@@ -310,11 +314,18 @@ impl DesktopBlock {
                     return;
                 }
                 request = ask(timing.limit).ok().flatten();
-                // Only now may the old connection close, with what is left of its request.
-                if let Some(new) = &request
-                    && new.held
-                    && !change(&state, State::Held(new.bus.clone()))
-                {
+                let new = match &request {
+                    Some(new) if new.held => {
+                        // Only now may the old connection close, with what is left of its request.
+                        lost = None;
+                        State::Held(new.bus.clone())
+                    }
+                    new => {
+                        let waits = new.iter().map(|new| new.bus.clone());
+                        State::Lost(lost.iter().cloned().chain(waits).collect())
+                    }
+                };
+                if !change(&state, new) {
                     return;
                 }
             }
@@ -331,7 +342,12 @@ impl Drop for DesktopBlock {
     fn drop(&mut self) {
         let last = std::mem::replace(&mut *locked(&self.0), State::Ended);
         // The thread has a copy of the connection, so a drop alone would not close it.
-        if let State::Held(bus) | State::Lost(Some(bus)) = last {
+        let open = match last {
+            State::Held(bus) => vec![bus],
+            State::Lost(buses) => buses,
+            State::Ended => vec![],
+        };
+        for bus in open {
             let _ = block_on(bus.close());
         }
     }
@@ -525,6 +541,15 @@ mod tests {
             .unwrap()
         }
 
+        /// The connections of all clients, the one of this test included.
+        fn clients(&self) -> usize {
+            let (name, face) = (Some(BUS.name), Some(BUS.interface));
+            let request = self.bus.call_method(name, BUS.path, face, "ListNames", &());
+            let names = block_on(request).unwrap();
+            let names: Vec<String> = names.body().deserialize().unwrap();
+            names.iter().filter(|name| name.starts_with(':')).count()
+        }
+
         fn signal_daemon(&self, signal: &str) {
             let pid = self.daemon.id().to_string();
             let sent = Command::new("kill").args([signal, &pid]).status();
@@ -590,7 +615,7 @@ mod tests {
 
     /// Reads the name of the connection that holds the request.
     fn client(block: &DesktopBlock) -> String {
-        let (State::Held(bus) | State::Lost(Some(bus))) = &*locked(&block.0) else {
+        let State::Held(bus) = &*locked(&block.0) else {
             panic!("no request")
         };
         bus.unique_name().unwrap().to_string()
@@ -749,6 +774,46 @@ mod tests {
         // The next try is 2 seconds away, so only the drop can close the connection in this time.
         thread::sleep(Duration::from_millis(500));
         assert!(!desktop.has_client(&name));
+    }
+
+    #[test]
+    #[ignore = "needs dbus-daemon and python3-dbusmock"]
+    fn desktop_connection_ends_with_the_block_while_no_service_runs() {
+        let mut desktop = Desktop::new(&[]);
+        let before = desktop.clients();
+        let block = desktop.block_with(false, NO_RETRY).unwrap();
+        assert_eq!(desktop.clients(), before + 1);
+        drop(block);
+        wait_until("the first connection stays", || desktop.clients() == before);
+
+        // The same for the connection that replaced the one of a lost request.
+        desktop.start(&POWER_MANAGEMENT);
+        let block = desktop.block_with(false, NO_RETRY).unwrap();
+        desktop.mocks[0].0.kill().unwrap();
+        wait_until("the stopped service was not noticed", || block.is_lost());
+        // The lost one stays too, because another service could still hold a part of its request.
+        wait_until("nobody asked again", || desktop.clients() == before + 2);
+        drop(block);
+        wait_until("the second connection stays", || {
+            desktop.clients() == before
+        });
+    }
+
+    #[test]
+    #[ignore = "needs dbus-daemon and python3-dbusmock"]
+    fn desktop_part_of_a_request_stays_while_the_rest_has_no_service() {
+        let mut desktop = Desktop::new(&[POWER_MANAGEMENT, SCREEN_SAVER]);
+        let block = desktop.block_with(true, NO_RETRY).unwrap();
+        let first = client(&block);
+        let all = desktop.clients();
+        desktop.mocks[1].0.kill().unwrap();
+        // The connection of the screen saver goes, and the one that waits for a new one comes.
+        wait_until("the stopped service was not noticed", || block.is_lost());
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(desktop.clients(), all);
+        assert!(desktop.has_client(&first), "the other service lost it too");
+        drop(block);
+        wait_until("a connection stays", || desktop.clients() == all - 2);
     }
 
     #[test]
