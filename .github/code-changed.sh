@@ -8,7 +8,7 @@ if [ "$1" = pull_request ]; then
     documents='.*\.md|\.github/ISSUE_TEMPLATE/.*|\.github/FUNDING\.yml|\.coderabbit\.yaml|\.gitmessage'
     manifests='Cargo\.toml|Cargo\.lock|crates/[^/]+/Cargo\.toml'
     # A document change may raise the version, so those lines alone do not count as code.
-    versions='version = "=?[0-9.]+"( #.*)?'
+    versions='version = "=?[0-9.]+"( #.*)?|keepwake = \{ path = "crates/keepwake", version = "=[0-9.]+" \}'
     files=$(git diff --no-renames --name-only "$range")
     others=$(grep -vE "^($documents|$manifests)$" <<<"$files" || true)
     lines=$(git diff --no-renames --unified=0 "$range" -- Cargo.toml Cargo.lock 'crates/*/Cargo.toml' |

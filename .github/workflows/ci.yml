@@ -52,6 +52,14 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --locked
+      # Not part of a plain `cargo test`, because it opens a real window.
+      - name: Test the window process
+        if: runner.os == 'macOS'
+        run: |
+          output=$(cargo test --locked -p keepwake-tray --test window -- --ignored --exact \
+            the_window_process_ends_when_the_pipe_of_the_tray_closes 2>&1) || { echo "$output" && exit 1; }
+          echo "$output"
+          [[ $output == *"test result: ok. 1 passed"* ]] || { echo "The test did not run." && exit 1; }
 
   # The Linux tests that a plain `cargo test` leaves out, because they need these services.
   linux-services:
@@ -64,12 +72,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test with logind and desktop services
+      - name: Test with logind, desktop services and the tray
         timeout-minutes: 20
         run: |
+          cargo build --locked
           program=$(cargo test --locked -p keepwake --lib --no-run --message-format=json |
             jq -r 'select(.executable != null).executable')
-          bash .github/linux-services/run.sh "$program"
+          bash .github/linux-services/run.sh "$program" target/debug
+      - name: Check that the icon files are up to date
+        run: python3 -I assets/make.py --check
       - name: Check dependencies
         run: |
           bash release/install-tool.sh cargo-deny x86_64-unknown-linux-gnu "$RUNNER_TEMP/deny"
