@@ -208,7 +208,7 @@ These limits come from how each system works. They are not all tested on hardwar
 - When you sign out, a background session continues on macOS and ends on Windows. On Linux, it depends on the login settings. This is not tested.
 - If a session hangs, only macOS ends its request to stay awake, about one minute after the end time. It comes later if the computer slept, and it does not cover `--while` or the lid setting.
 - `status` shows the time zone by name on macOS and Linux, and as an offset from UTC on Windows.
-- If the system does not know the power source, only Windows counts it as battery power for the battery limit.
+- If the system reports a battery but not the power source, Linux and Windows count it as battery power for the battery limit.
 
 ### Lid closed
 
@@ -217,6 +217,7 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 - A `--lid` session checks the battery and the heat every 60 seconds. It stops at the battery limit on battery power, or on a heat warning.
 - macOS and Windows have a lid setting for the whole computer. keepwake changes it and puts the old value back when the session ends, also after `kill -9`. Only one `--lid` session can run on such a computer, for all users together.
 - If keepwake cannot put the old value back, for example because the disk is full, it keeps trying. `stop` then returns an error, and `status` warns.
+- On Windows, keepwake stops trying if a group policy forbids the change. The lid setting can then stay changed. Check the lid action in the Windows power options, and ask an administrator to change it back.
 - **After a power cut or a crash of the system, the lid setting stays changed.** Run `keepwake stop` to restore it. `start` and `status` warn about it, and so does a session in the foreground when it ends.
 
 | System | Heat stop |
