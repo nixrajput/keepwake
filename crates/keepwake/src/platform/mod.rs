@@ -21,7 +21,8 @@
 //! - `request` returns `None` if there is no socket, and `ConnectionRefused` if nobody takes the connection.
 //! - `lock_is_free` and `lock_holder` only look, so they work on a full disk. `lock` writes, and fails if it
 //!   cannot remove the number of the last session.
-//! - `lock_holder` is the PID of the process that holds the lock, or `None` if the lock is free.
+//! - `lock_holder` is the PID of the process that holds the lock, or `None` if the lock is free or the file
+//!   has no complete number. Only `lock_is_free` says if a session runs.
 //! - `SleepBlock::end_after` is a second limit for a session that hangs. Only macOS has one.
 //! - `SleepBlock::desktop_lost` is true while no desktop service holds the whole request, because none
 //!   runs or one forgot it. Only Linux has a desktop to ask.

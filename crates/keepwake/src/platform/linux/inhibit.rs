@@ -766,14 +766,17 @@ mod tests {
     #[ignore = "needs dbus-daemon and python3-dbusmock"]
     fn desktop_request_ends_with_the_block_while_it_is_lost() {
         let mut desktop = Desktop::new(&[POWER_MANAGEMENT, SCREEN_SAVER]);
-        let held = desktop.block_with(true, TIMING).unwrap();
+        // The next try is far away, so only the drop can close the connection in the time of the test.
+        let timing = Timing {
+            settle: LONG * 6,
+            ..TIMING
+        };
+        let held = desktop.block_with(true, timing).unwrap();
         let name = client(&held);
         desktop.mocks[1].0.kill().unwrap();
         wait_until("the stopped service was not noticed", || held.is_lost());
         drop(held);
-        // The next try is 2 seconds away, so only the drop can close the connection in this time.
-        thread::sleep(Duration::from_millis(500));
-        assert!(!desktop.has_client(&name));
+        wait_until("the connection stays", || !desktop.has_client(&name));
     }
 
     #[test]
@@ -809,8 +812,7 @@ mod tests {
         desktop.mocks[1].0.kill().unwrap();
         // The connection of the screen saver goes, and the one that waits for a new one comes.
         wait_until("the stopped service was not noticed", || block.is_lost());
-        thread::sleep(Duration::from_millis(500));
-        assert_eq!(desktop.clients(), all);
+        wait_until("nobody asked again", || desktop.clients() == all);
         assert!(desktop.has_client(&first), "the other service lost it too");
         drop(block);
         wait_until("a connection stays", || desktop.clients() == all - 2);
