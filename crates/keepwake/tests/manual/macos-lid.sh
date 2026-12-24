@@ -112,6 +112,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM HUP
 
+answers() { "$BIN" status 2>/dev/null | grep -qF "(pid $session)" && echo yes || echo no; }
 start_foreground() {
   sudo -v || exit 1
   # Job control gives the session its own group. Without it, a background job ignores Ctrl-C.
@@ -119,8 +120,10 @@ start_foreground() {
   "$BIN" start --lid 10m &
   session=$!
   set +m
-  until_is "the setting is on" setting 1
+  # The setting can be on before the session starts, so it cannot show that the session is ready.
+  until_is "the session answers" answers yes
   expect "the marker is there" "$(marker)" present
+  expect "the setting is on" "$(setting)" 1
 }
 
 echo "Original value: $original"
@@ -182,6 +185,7 @@ dialog=$(perl -MPOSIX -e '
   my $pid = fork; if ($pid) { print $pid; exit }
   open STDOUT, ">&", \*STDERR; setsid; exec @ARGV' "$BIN" start --lid 20s </dev/null)
 LIMIT=120
+until_is "the marker is there" marker present
 until_is "the setting is on" setting 1
 until_is "the marker is gone" marker absent
 expect "the value is the original" "$(setting)" "$original"

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::{Event, ProcessTarget, REPLY_TIMEOUT, signals};
 use crate::clock;
-use crate::duration::show;
+use crate::duration::{show, show_path};
 use crate::protocol::MAX_LINE;
 
 mod cf;
@@ -228,13 +228,13 @@ pub fn state_dir() -> io::Result<PathBuf> {
     if !meta.is_dir() || meta.uid() != uid() {
         return Err(io::Error::other(format!(
             "{} is not a folder that you own. Move it away, then try again.",
-            dir.display()
+            show_path(&dir)
         )));
     }
     if meta.mode() & 0o077 != 0 {
         return Err(io::Error::other(format!(
             "Other users can open {0}. Run: chmod 700 '{0}'",
-            dir.display()
+            show_path(&dir)
         )));
     }
     Ok(dir)
@@ -252,10 +252,10 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     match file.try_lock() {
         Ok(()) => {
             let _ = fs::remove_file(dir.join(SOCKET_FILE));
-            // Only messages use the number, so a full disk must not prevent the lock.
-            let _ = file
-                .set_len(0)
-                .and_then(|()| writeln!(&file, "{}", std::process::id()));
+            // The number of an old session must never count for this one.
+            file.set_len(0)?;
+            // Only messages use the new number, so a failure here does not matter.
+            let _ = writeln!(&file, "{}", std::process::id());
             Ok(Some(Lock { _file: file }))
         }
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -263,20 +263,34 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
-/// The PID of the process that holds the lock. `None` if the lock is free or the PID is not readable.
-pub fn lock_holder(dir: &Path) -> Option<u32> {
-    let file = OpenOptions::new()
+/// The lock file if a session holds the lock, or `None` if the lock is free.
+fn held_lock(dir: &Path) -> io::Result<Option<File>> {
+    let file = match OpenOptions::new()
         .read(true)
         .custom_flags(O_NOFOLLOW)
         .open(dir.join(LOCK_FILE))
-        .ok()?;
-    // A process that died leaves its number in the file.
-    if !matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)) {
-        return None;
+    {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+    match file.try_lock_shared() {
+        Ok(()) => Ok(None),
+        Err(TryLockError::WouldBlock) => Ok(Some(file)),
+        Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+pub fn lock_is_free(dir: &Path) -> io::Result<bool> {
+    held_lock(dir).map(|file| file.is_none())
+}
+
+/// The PID of the process that holds the lock. `None` if the lock is free or the PID is not readable.
+pub fn lock_holder(dir: &Path) -> Option<u32> {
+    let file = held_lock(dir).ok()??;
     let mut text = String::new();
     file.take(PID_TEXT_MAX).read_to_string(&mut text).ok()?;
-    text.trim_end().parse().ok()
+    // Without its line end, the number is not complete.
+    text.strip_suffix('\n')?.parse().ok()
 }
 
 struct Kqueue(OwnedFd);
@@ -700,9 +714,10 @@ fn exchange(stream: &mut UnixStream, line: &str) -> io::Result<String> {
 }
 
 /// Moves the lid pipes into the child and closes this process's copies.
-pub fn spawn_detached(args: &[OsString], lid: Option<LidBlock>) -> io::Result<Child> {
+pub fn spawn_detached(args: &[OsString], lid: &mut Option<LidBlock>) -> io::Result<Child> {
     let exe = fs::canonicalize(std::env::current_exe()?)?;
     let pipes = lid
+        .take()
         .and_then(LidBlock::into_pipes)
         .map(lid::MovedPipes::new)
         .transpose()?;
@@ -847,9 +862,13 @@ mod tests {
     #[test]
     fn the_lock_names_its_holder_only_while_it_is_held() {
         let dir = TempDir::new("holder");
+        let file = dir.0.join(LOCK_FILE);
         assert_eq!(lock_holder(&dir.0), None);
-        fs::write(dir.0.join(LOCK_FILE), "123456789\n").unwrap();
+        assert!(lock_is_free(&dir.0).unwrap() && !file.exists());
+        fs::write(&file, "123456789\n").unwrap();
         assert_eq!(lock_holder(&dir.0), None);
+        assert!(lock_is_free(&dir.0).unwrap());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "123456789\n");
         // A copy of the descriptor from the last look can still hold the file, as `soon` explains.
         let mut held = None;
         soon(|| {
@@ -857,6 +876,9 @@ mod tests {
             held.is_some()
         });
         assert_eq!(lock_holder(&dir.0), Some(std::process::id()));
+        assert!(!lock_is_free(&dir.0).unwrap());
+        fs::write(dir.0.join(LOCK_FILE), "12").unwrap();
+        assert_eq!(lock_holder(&dir.0), None, "a part of a number");
         drop(held);
         soon(|| lock_holder(&dir.0).is_none());
     }

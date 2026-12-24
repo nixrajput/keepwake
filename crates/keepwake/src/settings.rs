@@ -2,7 +2,7 @@ use std::fs::{self, DirBuilder, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::duration::show;
+use crate::duration::{show, show_path};
 
 pub const LID_MIN_BATTERY_MIN: u8 = 5;
 pub const LID_MIN_BATTERY_MAX: u8 = 50;
@@ -91,7 +91,7 @@ fn load_from(path: &Path) -> Result<Settings, String> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(format!(
             "Cannot read the settings file {}: {e}",
-            path.display()
+            show_path(path)
         )),
     }
 }
@@ -115,7 +115,7 @@ pub(crate) fn read_file(path: &Path) -> io::Result<String> {
 
 fn parse(text: &str, path: &Path) -> Result<Settings, String> {
     parse_lines(text)
-        .map_err(|(line, problem)| format!("{}, line {line}: {problem}", path.display()))
+        .map_err(|(line, problem)| format!("{}, line {line}: {problem}", show_path(path)))
 }
 
 /// The error is the number of the line and its problem.
@@ -190,7 +190,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), String> {
     };
     write().map_err(|e| {
         let _ = fs::remove_file(&temporary);
-        format!("Cannot write the settings file {}: {e}", path.display())
+        format!("Cannot write the settings file {}: {e}", show_path(path))
     })
 }
 
@@ -245,6 +245,25 @@ mod tests {
         let err = read("lid = true\nlid = false").unwrap_err();
         assert!(err.contains("line 2"), "{err}");
         assert_eq!(parse_lines("lid = true\n\nlid").unwrap_err().0, 3);
+    }
+
+    #[test]
+    fn errors_escape_the_path_and_keep_its_length() {
+        let folder = format!("/\u{1b}[2J{}", "x".repeat(200));
+        let path = Path::new(&folder).join("settings");
+        // A folder cannot be read or replaced as a file.
+        let taken = std::env::temp_dir().join(format!("keepwake-\u{202e}-{}", std::process::id()));
+        std::fs::create_dir_all(taken.join("x")).unwrap();
+        for error in [
+            parse("lid", &path).unwrap_err(),
+            load_from(&taken).unwrap_err(),
+            save_to(&Settings::default(), &taken).unwrap_err(),
+        ] {
+            assert!(!error.contains(['\u{1b}', '\u{202e}']), "{error:?}");
+            assert!(error.contains("\\u{"), "{error}");
+        }
+        assert!(parse("lid", &path).unwrap_err().contains(&"x".repeat(200)));
+        std::fs::remove_dir_all(taken).unwrap();
     }
 
     #[cfg(unix)]

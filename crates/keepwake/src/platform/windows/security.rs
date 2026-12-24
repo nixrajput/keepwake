@@ -26,6 +26,8 @@ use windows_sys::Win32::System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::core::{BOOL, PWSTR};
 
+use crate::duration::show_path;
+
 const FOLDER: &str = "keepwake";
 const SYSTEM_SID: &str = "S-1-5-18";
 const ADMINISTRATORS_SID: &str = "S-1-5-32-544";
@@ -231,14 +233,14 @@ pub fn state_dir() -> io::Result<PathBuf> {
     if !is_private(&dir, &user).map_err(|e| about(&dir, e))? {
         return Err(io::Error::other(format!(
             "{} must be a folder that only you can open. Move it away, then try again.",
-            dir.display()
+            show_path(&dir)
         )));
     }
     Ok(dir)
 }
 
 fn about(path: &Path, e: io::Error) -> io::Error {
-    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+    io::Error::new(e.kind(), format!("{}: {e}", show_path(path)))
 }
 
 fn is_private(dir: &Path, user: &str) -> io::Result<bool> {

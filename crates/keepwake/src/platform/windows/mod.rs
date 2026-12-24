@@ -102,20 +102,30 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     if !try_lock(&file)? {
         return Ok(None);
     }
-    // Only for messages, so a full disk must not stop a session, or the command that ends it.
-    let _ = file
-        .set_len(0)
-        .and_then(|()| writeln!(file, "{}", std::process::id()));
+    // The number of an old session must never count for this one.
+    file.set_len(0)?;
+    // Only messages use the new number, so a failure here does not matter.
+    let _ = writeln!(file, "{}", std::process::id());
     Ok(Some(Lock { _file: file }))
 }
 
-/// The PID of the process that holds the session lock.
+/// The lock file if a session holds the lock, or `None` if the lock is free.
+fn held_lock(dir: &Path) -> io::Result<Option<File>> {
+    let file = match File::open(dir.join(LOCK_FILE)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+    Ok((!try_lock(&file)?).then_some(file))
+}
+
+pub fn lock_is_free(dir: &Path) -> io::Result<bool> {
+    held_lock(dir).map(|file| file.is_none())
+}
+
+/// The PID of the process that holds the session lock. `None` if the lock is free or the PID is not
+/// readable.
 pub fn lock_holder(dir: &Path) -> Option<u32> {
-    let file = File::open(dir.join(LOCK_FILE)).ok()?;
-    // A free lock means that the PID is from an earlier session.
-    if try_lock(&file).ok()? {
-        return None;
-    }
+    let file = held_lock(dir).ok()??;
     let mut text = String::new();
     (&file).take(MAX_PID_TEXT).read_to_string(&mut text).ok()?;
     text.strip_suffix('\n')?.parse().ok()
@@ -234,8 +244,13 @@ mod tests {
     fn lock_has_one_holder() {
         let dir = std::env::temp_dir().join(format!("keepwake-日本-{}-lock", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(LOCK_FILE);
+        assert!(lock_is_free(&dir).unwrap() && !file.exists());
+        std::fs::write(&file, "123456789\n").unwrap();
+        assert!(lock_is_free(&dir).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "123456789\n");
         let first = lock(&dir).unwrap();
-        assert!(first.is_some());
+        assert!(first.is_some() && !lock_is_free(&dir).unwrap());
         assert!(lock(&dir).unwrap().is_none());
         assert_eq!(lock_holder(&dir), Some(std::process::id()));
         drop(first);

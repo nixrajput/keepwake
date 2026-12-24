@@ -260,7 +260,7 @@ fn detached_result(f: &Fixture, block: LidBlock, act: impl FnOnce()) -> String {
     ];
     let mut args: Vec<_> = args.map(std::ffi::OsString::from).to_vec();
     args.push(f.root.clone().into());
-    let mut session = spawn_detached(&args, Some(block)).unwrap();
+    let mut session = spawn_detached(&args, &mut Some(block)).unwrap();
     wait_until("the session is up", || f.root.join("up").exists());
     act();
     wait_until("the session ends", || f.root.join("result").exists());

@@ -6,6 +6,7 @@ use std::path::Path;
 use crate::{platform, settings};
 
 const FILE_NAME: &str = "early-end";
+const NEW_FILE: &str = "early-end.new";
 const BATTERY: &str = "battery";
 const HEAT: &str = "heat";
 const GUARD: &str = "guard";
@@ -92,7 +93,13 @@ pub(crate) fn load(dir: &Path) -> Option<EarlyEnd> {
 }
 
 pub(crate) fn save(dir: &Path, end: &EarlyEnd) -> io::Result<()> {
-    fs::write(dir.join(FILE_NAME), end.line())
+    let new = dir.join(NEW_FILE);
+    // A failure, for example on a full disk, leaves the old report.
+    fs::write(&new, end.line())
+        .and_then(|()| fs::rename(&new, dir.join(FILE_NAME)))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&new);
+        })
 }
 
 pub(crate) fn delete(dir: &Path) -> io::Result<()> {
@@ -159,6 +166,41 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    const TEST_DIR: &str = "KEEPWAKE_TEST_EARLY_END";
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs as the child of a_save_without_room_keeps_the_old_report"]
+    fn child_saves_without_room() {
+        let dir = std::env::var_os(TEST_DIR).unwrap();
+        assert!(save(Path::new(&dir), &all()[1].0).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_without_room_keeps_the_old_report() {
+        let dir = std::env::temp_dir().join(format!("keepwake-no-room-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let old = all()[4].0;
+        save(&dir, &old).unwrap();
+        // With this limit, every write to a file fails, as on a full disk.
+        let out = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 0; exec \"$0\" --ignored --exact \"$1\"",
+            ])
+            .arg(std::env::current_exe().unwrap())
+            .arg("early_end::tests::child_saves_without_room")
+            .env(TEST_DIR, &dir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+        assert_eq!(load(&dir), Some(old));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_file_is_saved_read_and_deleted() {
         let dir = std::env::temp_dir().join(format!("keepwake-early-end-{}", std::process::id()));
@@ -169,6 +211,7 @@ mod tests {
             save(&dir, &end).unwrap();
             assert_eq!(load(&dir), Some(end));
         }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         delete(&dir).unwrap();
         assert_eq!(load(&dir), None);
         fs::write(dir.join(FILE_NAME), b"\xff\xfe").unwrap();

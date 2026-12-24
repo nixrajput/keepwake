@@ -37,8 +37,8 @@ pub fn battery() -> Option<Battery> {
 }
 
 pub(super) fn battery_in(folder: &Path) -> Option<Battery> {
-    // Percent and size of each battery.
-    let mut batteries: Vec<(i64, Option<i64>)> = Vec::new();
+    // Percent and size of each battery. The name of a size tells its unit.
+    let mut batteries: Vec<(i64, Option<(&'static str, i64)>)> = Vec::new();
     let (mut online, mut discharging, mut charging) = (false, false, false);
     for supply in entries(folder) {
         let text = |file| read(supply.join(file));
@@ -59,19 +59,20 @@ pub(super) fn battery_in(folder: &Path) -> Option<Battery> {
                     Some("Charging" | "Full" | "Not charging") => charging = true,
                     _ => {}
                 }
-                let size = number(supply.join("energy_full"))
-                    .or_else(|| number(supply.join("charge_full")))
-                    .filter(|&size| size > 0);
+                let size = ["energy_full", "charge_full"].into_iter().find_map(|name| {
+                    let size = number(supply.join(name)).filter(|&size| size > 0)?;
+                    Some((name, size))
+                });
                 batteries.push((percent.clamp(0, 100), size));
             }
             _ => {}
         }
     }
-    if batteries.is_empty() {
-        return None;
-    }
-    let sized = batteries.iter().all(|(_, size)| size.is_some());
-    let weight = |size: Option<i64>| size.filter(|_| sized).unwrap_or(1);
+    let unit = |size: Option<(&'static str, i64)>| size.map(|(name, _)| name);
+    let first = unit(batteries.first()?.1);
+    // Sizes with different units cannot be compared, so all batteries then count the same.
+    let comparable = batteries.iter().all(|&(_, size)| unit(size) == first);
+    let weight = |size: Option<(&str, i64)>| size.filter(|_| comparable).map_or(1, |(_, n)| n);
     let total: i64 = batteries.iter().map(|&(_, size)| weight(size)).sum();
     let charge: i64 = batteries
         .iter()

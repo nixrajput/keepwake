@@ -160,24 +160,30 @@ fn a_session_keeps_the_cleaner_of_old_files_out() {
     soon(|| folder.try_lock().is_ok());
 }
 
+const FULL_DIR: &str = "KEEPWAKE_TEST_FULL_DIR";
+
 #[test]
 #[ignore = "runs as the child of lock_works_without_room_for_the_number"]
 fn child_locks_without_room() {
-    let tmp = TempDir::new();
-    assert!(fs::write(tmp.0.join("other"), "1").is_err());
-    let held = lock(&tmp.0).unwrap();
-    assert!(held.is_some() && lock(&tmp.0).unwrap().is_none());
-    assert_eq!(lock_holder(&tmp.0), None);
+    let dir = PathBuf::from(std::env::var_os(FULL_DIR).unwrap());
+    assert!(fs::write(dir.join("other"), "1").is_err());
+    let held = lock(&dir).unwrap();
+    assert!(held.is_some() && lock(&dir).unwrap().is_none());
+    assert_eq!(lock_holder(&dir), None);
 }
 
 #[test]
 fn lock_works_without_room_for_the_number() {
+    let tmp = TempDir::new();
+    // The number of an old session must not count for the new one.
+    tmp.file("lock", "4294967295\n");
     // With this limit, every write to a file fails, as on a full disk.
     let script = "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\"";
     let out = Command::new("sh")
         .args(["-c", script])
         .arg(std::env::current_exe().unwrap())
         .args(child_args("child_locks_without_room"))
+        .env(FULL_DIR, &tmp.0)
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
@@ -205,10 +211,14 @@ fn lock_does_not_follow_a_symlink() {
 #[test]
 fn lock_holder_is_the_process_that_holds_the_lock() {
     let tmp = TempDir::new();
+    let file = tmp.0.join("lock");
     assert_eq!(lock_holder(&tmp.0), None, "no file");
+    assert!(lock_is_free(&tmp.0).unwrap() && !file.exists());
     // A longer number from an old session must not leave digits behind.
     tmp.file("lock", "4294967295\n");
     assert_eq!(lock_holder(&tmp.0), None, "old number");
+    assert!(lock_is_free(&tmp.0).unwrap());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "4294967295\n");
     let mut held = None;
     soon(|| {
         held = lock(&tmp.0).unwrap();
@@ -216,6 +226,9 @@ fn lock_holder_is_the_process_that_holds_the_lock() {
     });
     assert!(lock(&tmp.0).unwrap().is_none());
     assert_eq!(lock_holder(&tmp.0), Some(std::process::id()));
+    assert!(!lock_is_free(&tmp.0).unwrap());
+    tmp.file("lock", "12");
+    assert_eq!(lock_holder(&tmp.0), None, "a part of a number");
     drop(held);
     soon(|| lock_holder(&tmp.0).is_none());
 }
@@ -464,9 +477,11 @@ fn copy_of_this_program(tmp: &TempDir, name: &str) -> PathBuf {
 #[test]
 fn watch_waits_for_every_process_with_the_name() {
     let tmp = TempDir::new();
-    let exe = copy_of_this_program(&tmp, "zz-two");
+    // The watch sees every process on this computer, so a second test run needs another name.
+    let name = format!("zz-two-{}", std::process::id());
+    let exe = copy_of_this_program(&tmp, &name);
     let (first, second) = (sleeper(Some(&exe)), sleeper(Some(&exe)));
-    let watch = ProcessWatch::new(&ProcessTarget::Name("zz-two".into())).unwrap();
+    let watch = ProcessWatch::new(&ProcessTarget::Name(name)).unwrap();
     let mut waiter = Waiter::bind(&tmp.0, Some(watch), None).unwrap();
     end(first);
     assert!(is_timeout(
@@ -492,15 +507,16 @@ fn watch_waits_for_every_process_with_the_name() {
 #[test]
 fn watch_matches_a_long_name_exactly() {
     let tmp = TempDir::new();
-    let exe = copy_of_this_program(&tmp, "zz-a-name-over-fifteen");
+    let name = format!("zz-a-name-over-fifteen-{}", std::process::id());
+    let exe = copy_of_this_program(&tmp, &name);
     let child = sleeper(Some(&exe));
     let find = |name: &str| ProcessWatch::new(&ProcessTarget::Name(name.into())).is_ok();
-    assert!(find("zz-a-name-over-fifteen"));
-    assert!(!find("zz-a-name-over-fifteen-bytes"));
+    assert!(find(&name));
+    assert!(!find(&format!("{name}-bytes")));
     assert!(!find("zz-a-name"));
     // An update can replace the file of a running program.
     fs::remove_file(exe).unwrap();
-    assert!(find("zz-a-name-over-fifteen"));
+    assert!(find(&name));
     end(child);
 }
 
@@ -554,7 +570,7 @@ fn child_reports_its_session() {
 
 #[test]
 fn detached_child_has_its_own_session() {
-    let mut child = spawn_detached(&child_args("child_reports_its_session"), None).unwrap();
+    let mut child = spawn_detached(&child_args("child_reports_its_session"), &mut None).unwrap();
     assert!(child.stdin.is_none() && child.stdout.is_none());
     let mut text = String::new();
     child
@@ -574,7 +590,7 @@ fn detached_child_has_its_own_session() {
 #[ignore = "runs as the child of detached_child_does_not_keep_the_descriptors_of_the_caller"]
 #[expect(clippy::zombie_processes, reason = "the test ends the child")]
 fn child_starts_another_child() {
-    let mut child = spawn_detached(&child_args("child_waits_for_its_end"), None).unwrap();
+    let mut child = spawn_detached(&child_args("child_waits_for_its_end"), &mut None).unwrap();
     let mut ready = [0; 6];
     child.stderr.take().unwrap().read_exact(&mut ready).unwrap();
     println!("child {}", child.id());
@@ -692,13 +708,14 @@ fn two_batteries_count_by_size() {
         })
     );
     fs::remove_file(tmp.0.join("BAT0/energy_full")).unwrap();
-    assert_eq!(
-        battery_in(&tmp.0),
-        Some(Battery {
-            percent: 10,
-            on_ac: false
-        })
-    );
+    let equal = Some(Battery {
+        percent: 10,
+        on_ac: false,
+    });
+    assert_eq!(battery_in(&tmp.0), equal);
+    // One size in microampere-hours and one in microwatt-hours cannot be compared.
+    tmp.file("BAT0/charge_full", "2000000\n");
+    assert_eq!(battery_in(&tmp.0), equal);
 }
 
 fn zone(tmp: &TempDir, name: &str, temp: &str, kind: &str, trip: &str) {
@@ -856,10 +873,24 @@ fn child_holds_the_lid_lock() {
 
 #[test]
 #[ignore = "needs systemd-logind and a local session"]
+fn logind_lid_lock_of_the_caller_covers_a_slow_start() {
+    let mut block = Some(LidBlock::take().unwrap());
+    // This child never takes a lock of its own.
+    let child = spawn_detached(&child_args("child_waits_for_its_end"), &mut block).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    wait_for("handle-lid-switch", true);
+    drop(block);
+    wait_for("handle-lid-switch", false);
+    end(child);
+}
+
+#[test]
+#[ignore = "needs systemd-logind and a local session"]
 fn logind_lid_lock_belongs_to_the_detached_session() {
     let block = LidBlock::take().unwrap();
     wait_for("handle-lid-switch", true);
-    let mut child = spawn_detached(&child_args("child_holds_the_lid_lock"), Some(block)).unwrap();
+    let mut block = Some(block);
+    let mut child = spawn_detached(&child_args("child_holds_the_lid_lock"), &mut block).unwrap();
     let mut stderr = child.stderr.take().unwrap();
     let mut said = |word: &str| {
         let mut buf = vec![0; word.len() + 1];
@@ -867,6 +898,7 @@ fn logind_lid_lock_belongs_to_the_detached_session() {
         assert_eq!(buf, format!("{word}\n").as_bytes());
     };
     said("held");
+    drop(block);
     // logind frees the lock of this process a moment after it closed, so look until only one is left.
     let pid = child.id().to_string();
     let only_the_child = || {
