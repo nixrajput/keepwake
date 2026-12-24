@@ -85,12 +85,12 @@ impl Held {
             return Ok(());
         }
         let active = store.active()?;
-        if self.current == Some(active) {
+        self.current = self.current.filter(|&current| current == active);
+        // A plan that fails here stays in the list, and each later call tries it again.
+        let _ = self.restore_plans(store);
+        if self.current.is_some() {
             return Ok(());
         }
-        self.current = None;
-        // A plan that fails here stays in the list, and the last restore tries it again.
-        let _ = self.restore_plans(store);
         if self.plans.iter().all(|plan| plan.scheme != active) {
             let saved = store.read(active)?.ok_or(
                 "The active power plan does not exist. Select a power plan in Windows, then try again.",
@@ -125,25 +125,30 @@ impl Held {
     /// "Do nothing" with no marker.
     pub fn restore(&mut self, store: &impl LidStore) -> Result<(), Failure> {
         self.ended = true;
+        self.current = None;
         self.restore_plans(store)?;
         store.delete_marker()
     }
 
-    /// Tries every plan and keeps those that failed. Returns the first error that a retry can solve, or
-    /// else the first one.
+    /// Tries every plan except the current one, and keeps those that failed. Returns the first error that
+    /// a retry can solve, or else the first one.
     fn restore_plans(&mut self, store: &impl LidStore) -> Result<(), Failure> {
         let mut result = Ok(());
-        self.plans.retain(|&plan| match restore_plan(store, plan) {
-            Ok(()) => false,
-            Err(e) => {
-                if result
-                    .as_ref()
-                    .map_or_else(|first: &Failure| first.policy && !e.policy, |()| true)
-                {
-                    result = Err(e);
-                }
-                true
+        let current = self.current;
+        self.plans.retain(|&plan| {
+            if current == Some(plan.scheme) {
+                return true;
             }
+            let Err(e) = restore_plan(store, plan) else {
+                return false;
+            };
+            if result
+                .as_ref()
+                .map_or_else(|first: &Failure| first.policy && !e.policy, |()| true)
+            {
+                result = Err(e);
+            }
+            true
         });
         result
     }
@@ -193,9 +198,15 @@ pub fn marker_line(saved: Saved) -> String {
     )
 }
 
-/// `None` = damaged. The last line of a plan replaces the earlier ones. An unfinished last line does not
-/// count, because a plan changes only after its line is on the disk.
+/// The largest marker in bytes. It has room for more than 10,000 plan switches in one session.
+pub const MAX_MARKER: u64 = 1 << 20;
+
+/// `None` = damaged or too large. The last line of a plan replaces the earlier ones. An unfinished last
+/// line does not count, because a plan changes only after its line is on the disk.
 pub fn parse_marker(text: &[u8]) -> Option<Vec<Saved>> {
+    if text.len() as u64 > MAX_MARKER {
+        return None;
+    }
     let mut plans: Vec<Saved> = Vec::new();
     for line in text.split_inclusive(|&b| b == b'\n') {
         if line.ends_with(b"\n") {
@@ -511,6 +522,22 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_that_failed_to_restore_is_tried_again_while_another_one_is_held() {
+        let store = Fake::new(1, 2);
+        let mut held = store.hold();
+        store.activate(OTHER).unwrap();
+        store.deny_dc.set(1);
+        held.follow(&store).unwrap();
+        assert_eq!(store.get(BALANCED), (1, 0));
+        // The timer calls this while the same plan stays active.
+        held.follow(&store).unwrap();
+        assert_eq!((store.get(BALANCED), store.get(OTHER)), ((1, 2), (0, 0)));
+        assert_eq!(store.in_effect.get(), (0, 0));
+        held.restore(&store).unwrap();
+        assert_eq!((store.get(OTHER), store.marked()), ((2, 3), 0));
+    }
+
+    #[test]
     fn a_failed_restore_works_when_it_is_repeated() {
         let store = Fake::new(1, 2);
         let mut held = store.hold();
@@ -673,6 +700,11 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
+        // The part that fits would be valid, but the lines after it would be lost.
+        let lines = |count| line.repeat(count);
+        let room = MAX_MARKER as usize / line.len();
+        assert_eq!(parse(&lines(room)), Some(vec![saved(BALANCED, 1, 2)]));
+        assert_eq!(parse(&lines(room + 1)), None);
     }
 
     const MINUTE: Duration = Duration::from_secs(60);

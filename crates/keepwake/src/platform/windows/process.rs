@@ -14,18 +14,18 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows_sys::Win32::System::SystemInformation::{
-    GetSystemDirectoryW, GetSystemTimePreciseAsFileTime,
-};
+use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CreateProcessW, DETACHED_PROCESS,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
-    GetExitCodeProcess, GetProcessId, GetProcessTimes, INFINITE, InitializeProcThreadAttributeList,
-    OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    GetExitCodeProcess, GetProcessId, INFINITE, InitializeProcThreadAttributeList, OpenProcess,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, PROCESS_NAME_NATIVE,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForSingleObject,
 };
 
+use super::marker::MAX_PATH_UNITS;
 use super::pure::{command_line, name_matches};
 use super::security::{check, own, wide};
 use super::{LidBlock, ProcessTarget};
@@ -127,28 +127,30 @@ pub fn ticks(time: FILETIME) -> u64 {
     u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
 }
 
-fn created_at(process: &OwnedHandle) -> io::Result<u64> {
-    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
-    // SAFETY: the handle is open with the right to query, and every out pointer is valid.
+/// The native form keeps the name from the start of the process, as the snapshot does.
+fn has_name(process: &OwnedHandle, name: &str) -> io::Result<bool> {
+    let mut path = vec![0; MAX_PATH_UNITS];
+    let mut length = path.len() as u32;
+    // SAFETY: the handle is open with the right to query, and `length` is the size of `path`.
     check(unsafe {
-        GetProcessTimes(
+        QueryFullProcessImageNameW(
             process.as_raw_handle(),
-            &mut created,
-            &mut exited,
-            &mut kernel,
-            &mut user,
+            PROCESS_NAME_NATIVE,
+            path.as_mut_ptr(),
+            &mut length,
         )
     })?;
-    Ok(ticks(created))
+    let path = String::from_utf16_lossy(&path[..length as usize]);
+    Ok(path
+        .rsplit('\\')
+        .next()
+        .is_some_and(|file| name_matches(file, name)))
 }
 
 /// Every running process with this name, except this process.
 fn find_processes(name: &str) -> io::Result<Vec<OwnedHandle>> {
     // SAFETY: the call takes no pointers and returns a new handle or -1.
     let snapshot = unsafe { own(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)) }?;
-    let mut now = FILETIME::default();
-    // SAFETY: `now` is a valid out pointer.
-    unsafe { GetSystemTimePreciseAsFileTime(&mut now) };
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
@@ -171,11 +173,14 @@ fn find_processes(name: &str) -> io::Result<Vec<OwnedHandle>> {
                     format!("cannot watch '{}' (process {pid}): {e}", show(name)),
                 )
             };
-            // A process that is newer than the snapshot only reuses the PID.
-            if let Some(process) = open_process(pid).map_err(failed)?
-                && created_at(&process).map_err(failed)? <= ticks(now)
-            {
-                found.push(process);
+            if let Some(process) = open_process(pid).map_err(failed)? {
+                // The PID can belong to another process since the snapshot.
+                match has_name(&process, name) {
+                    Ok(true) => found.push(process),
+                    Ok(false) => {}
+                    Err(_) if has_exited(&process) => {}
+                    Err(e) => return Err(failed(e)),
+                }
             }
         }
         // SAFETY: as for Process32FirstW.
@@ -440,6 +445,16 @@ mod tests {
         assert!(child.try_wait().unwrap().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn the_name_comes_from_the_open_process() {
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_stem().unwrap().to_str().unwrap();
+        let process = open_process(std::process::id()).unwrap().unwrap();
+        assert!(has_name(&process, name).unwrap());
+        assert!(!has_name(&process, "zz-another-name").unwrap());
+        assert!(!has_name(&process, &name[1..]).unwrap());
     }
 
     #[test]
