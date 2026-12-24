@@ -22,7 +22,7 @@ python3 bench/bench.py cli  --tools TOOLS_DIR
 python3 bench/bench.py tray --tools TOOLS_DIR
 ```
 
-`bench.py` builds both programs with `cargo build --release`, takes their paths from cargo, waits up to 10 minutes for a quiet machine and then measures. It stops what it started on Ctrl+C, SIGTERM and SIGHUP (tested on macOS only). It cannot do that after `kill -9` of `bench.py` itself.
+`bench.py` builds both programs with `cargo build --release`, takes their paths from cargo, waits up to 10 minutes for a quiet machine and then measures. It stops what it started on Ctrl+C, SIGTERM and SIGHUP (tested on macOS only). It cannot do that after `kill -9` of `bench.py` itself. On Windows, all programs of a run are in one job, and Windows must end them when `bench.py` ends. The Windows part of the suite has never run.
 
 `install.py` writes `installed.json` into `TOOLS_DIR` as its last step. The file holds the pins of `versions.json` and a hash of each program. `bench.py` records these pins. It does not start if the file is missing, if `versions.json` has other pins now, or if a program changed. Then run `install.py` again.
 
@@ -57,6 +57,7 @@ keepwake must have no more idle wakeups and no more context switches than the OS
 
 ## Limits
 
+- On Windows, a program that a tool leaves behind stays until the probe or the run ends. `bench.py` does not end it by its number, because Windows can give that number to another program.
 - The hash of wakepy and caffeine-ng covers their start script only, not their Python files.
 - A rival's clock stops at its first sleep block. keepwake's stops when it holds every block that its mode needs.
 - Linux desktop inhibitors and the Windows execution state name no process. The suite refuses to start a tool when one is already set. In the idle window only the first tool, keepwake, is checked alone.

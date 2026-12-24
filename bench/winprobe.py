@@ -29,6 +29,7 @@ def run(mode, command):
     if held():
         print("error=baseline-busy")
         return 1
+    bench.contain()  # what the tool leaves behind ends with this probe, also after Ctrl+Break
     child = None
     try:
         with bench.deferred_signals():
@@ -49,8 +50,6 @@ def run(mode, command):
         leaked = not bench.wait_until(lambda: not held(), bench.RELEASE_LIMIT_S)
         release_ms = (time.perf_counter() - killed) * 1000
         orphans = not bench.wait_until(lambda: not others & {p for p, _ in bench.processes()}, bench.EXIT_LIMIT_S)
-        for pid in others & {p for p, _ in bench.processes()}:
-            bench.kill_tree(pid)
         print(f"active_ms={active_ms:.3f} leaked={int(leaked)} release_ms={release_ms:.1f} orphans={int(orphans)}")
         return 0
     finally:

@@ -50,7 +50,9 @@ SESSION_S, SESSION = "3600", "1h"
 BAD_INPUTS = ("-5m", "30M", "1h1h", "1.5h", "30", "0m", "99999999999999999999h", "1h\x1b[2J", "\uff15m")
 STARTED = []
 STOP_SIGNALS = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, n)]
-KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # on Windows any signal ends the process at once
+# From winnt.h.
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 9, 0x2000
+PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION = 0x1, 0x1000
 
 # What `probe held` answers, a bit mask. The same bits as in probe.c. Windows has only bit 1.
 SYSTEM_SLEEP, MAC_OTHER = 1, 2
@@ -171,6 +173,53 @@ def cleanup_on_exit():
             stop(child)
 
 
+class JobLimits(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION. Only `flags` is set."""
+    _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", ctypes.c_uint32),
+                ("working_set", ctypes.c_size_t * 2), ("processes", ctypes.c_uint32), ("affinity", ctypes.c_size_t),
+                ("classes", ctypes.c_uint32 * 2), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+
+class Job:
+    """A Windows job with this process and all that it starts from now on. They end when this process ends."""
+
+    def __init__(self):
+        self.api = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name in ("CreateJobObjectW", "GetCurrentProcess", "OpenProcess"):
+            getattr(self.api, name).restype = ctypes.c_void_p
+        # Never closed here, because closing it ends every process in the job, this one too.
+        self.handle = ctypes.c_void_p(self.api.CreateJobObjectW(None, None))
+        limits = JobLimits(flags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+        if not (self.handle
+                and self.api.SetInformationJobObject(self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                                                     ctypes.byref(limits), ctypes.sizeof(limits))
+                and self.api.AssignProcessToJobObject(self.handle, ctypes.c_void_p(self.api.GetCurrentProcess()))):
+            raise OSError(f"cannot make a job for this run: Windows error {ctypes.get_last_error()}")
+
+    def end(self, pid):
+        """The open handle keeps the PID from being reused, and the job says if the process is from this run."""
+        process = ctypes.c_void_p(self.api.OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid))
+        if not process:
+            raise Failed(f"process {pid} is gone or not readable")
+        try:
+            mine = ctypes.c_int()
+            if not self.api.IsProcessInJob(process, self.handle, ctypes.byref(mine)) or not mine:
+                raise Failed(f"process {pid} is not from this run")
+            if not self.api.TerminateProcess(process, 1):
+                raise Failed(f"process {pid} did not end")
+        finally:
+            self.api.CloseHandle(process)
+
+
+JOB = []
+
+
+def contain():
+    """On Windows a tool can end and leave a child that nothing names any more. The job still ends it."""
+    if OS == "windows":
+        JOB.append(Job())
+
+
 def start(command, env):
     with deferred_signals():
         child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -262,6 +311,25 @@ def group_alive(group, pids):
     except PermissionError:
         pass
     return True
+
+
+def end_process(pid):
+    """Ends one process of a detached session, which is not a child of this script."""
+    if OS == "windows":
+        JOB[0].end(pid)
+    else:
+        os.kill(pid, signal.SIGKILL)
+
+
+def end_session(group, pids):
+    """Ends a detached session that this run started. False if it is still there after the wait."""
+    if OS == "windows":
+        for pid in pids:
+            with contextlib.suppress(Failed):  # group_alive says if one is left
+                end_process(pid)
+    else:
+        kill_tree(group)
+    return wait_until(lambda: not group_alive(group, pids), RELEASE_LIMIT_S)
 
 
 def cpu_times():
@@ -556,29 +624,31 @@ class Bench:
         if subprocess.run([binary, "status"], **run).returncode != NOT_RUNNING:
             raise Failed("a keepwake session already runs")
         self.check_free(tool["env"])
+        pid, others = None, set()  # a PID here means that a session of this run may be left
         try:
-            with deferred_signals():  # until the front process has ended, `stop` may find no session yet
+            with deferred_signals():  # a stop between the start and its PID would leave the session running
                 front = subprocess.run([*tool["cmd"], "-b"], **run, **new_group())
-            found = re.search(r"\(pid (\d+)\)", front.stdout)
-            if front.returncode or not found:
-                raise Failed(f"start -b exit {front.returncode}: {front.stderr.strip()}")
-            pid = int(found[1])
-            group = pid if OS == "windows" else os.getpgid(pid)
-            if OS != "windows" and group == os.getpgrp():
-                raise Failed("the session shares the process group of this script")
-            self.check_block(tool, group, idle_tray=False)
+                found = re.search(r"\(pid (\d+)\)", front.stdout)
+                if front.returncode or not found:
+                    raise Failed(f"start -b exit {front.returncode}: {front.stderr.strip()}")
+                pid = int(found[1])
+            if OS != "windows" and os.getpgid(pid) != pid:
+                end_process(pid)
+                raise Failed("the session has no process group of its own")
+            self.check_block(tool, pid, idle_tray=False)
             others = set(tree(pid)) - {pid}
-            os.kill(pid, KILL)
-            leaked = not wait_until(lambda: not self.holds(group, tool["env"]), RELEASE_LIMIT_S)
-            dead_holder = leaked and self.holds(group, tool["env"]) & ORPHAN_LOCK
-            orphans = not wait_until(lambda: not group_alive(group, others), EXIT_LIMIT_S)
-            if orphans:  # only processes of the session that this run started
-                for left in ({group} if OS != "windows" else others):
-                    kill_tree(left)
+            end_process(pid)
+            leaked = not wait_until(lambda: not self.holds(pid, tool["env"]), RELEASE_LIMIT_S)
+            dead_holder = leaked and self.holds(pid, tool["env"]) & ORPHAN_LOCK
+            orphans = not wait_until(lambda: not group_alive(pid, others), EXIT_LIMIT_S)
             self.out.row("kill9_leaked", gate.BACKGROUND, int(leaked))
             self.out.row("kill9_orphans", gate.BACKGROUND, int(bool(orphans or dead_holder)))
+            if not orphans:
+                pid = None
         finally:
-            subprocess.run([binary, "stop"], **run)
+            # Not `keepwake stop`: that ends any session of this user, also one that this run did not start.
+            if pid and not end_session(pid, {pid, *others}):
+                self.out.error(gate.BACKGROUND, "kill9_leaked", f"the session (process {pid}) does not end")
 
     def timed(self, command):
         begin = time.perf_counter_ns()
@@ -766,6 +836,7 @@ def main():
     home = Path(tempfile.mkdtemp(prefix="kwb-", dir=os.environ.get("BENCH_TMPDIR") or (None if OS == "windows" else "/tmp")))
     try:
         with cleanup_on_exit():
+            contain()
             getattr(Bench(args, out, home), args.suite)()
             if {name: sha256(path) for name, path in binaries.items()} == hashes:
                 out.meta("complete", 1)

@@ -381,6 +381,12 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(meta["sha256_keepwake"], bench.sha256(self.binary))
                 self.assertEqual(meta["pins"], f"pins of {self.root}")
 
+    def test_the_run_is_in_its_job_before_it_measures(self):
+        order = []
+        patched(self, bench, contain=lambda: order.append("job"))
+        self.run_main(during=lambda: order.append("suite"))
+        self.assertEqual(order, ["job", "suite"])
+
     def test_uncommitted_source_is_recorded(self):
         (self.root / "crates/new.rs").write_text("")
         self.assertEqual(self.run_main()["dirty"], "1")
@@ -475,6 +481,64 @@ class InstallTest(unittest.TestCase):
                 bench.main()
 
 
+class FakeKernel32:
+    """Records the calls. `own` holds the PIDs that are in the job."""
+
+    def __init__(self, own=(), refuses=""):
+        self.calls, self.own, self.refuses = [], own, refuses
+
+    def __getattr__(self, name):
+        def call(*args):
+            self.calls.append((name, args))
+            if name == "IsProcessInJob":
+                args[2]._obj.value = args[0].value in self.own
+            return 0 if name == self.refuses else args[2] if name == "OpenProcess" else 7
+        # The object of a function is the same for each use, as in ctypes.
+        self.__dict__[name] = call
+        return call
+
+    def named(self, name):
+        return [args for called, args in self.calls if called == name]
+
+
+class JobTest(unittest.TestCase):
+    """The Windows job against a stand-in for kernel32. It proves the calls, not what Windows does with them."""
+
+    def job(self, **options):
+        api = FakeKernel32(**options)
+        with mock.patch.object(bench.ctypes, "WinDLL", lambda *a, **k: api, create=True), \
+                mock.patch.object(bench.ctypes, "get_last_error", lambda: 5, create=True), \
+                mock.patch.object(bench, "OS", "windows"), mock.patch.object(bench, "JOB", []):
+            bench.contain()
+            return bench.JOB[0], api
+
+    def test_the_job_ends_with_this_process(self):
+        job, api = self.job()
+        (handle, kind, limits, size), = api.named("SetInformationJobObject")
+        self.assertEqual((handle.value, kind, limits._obj.flags), (7, 9, 0x2000))
+        if bench.ctypes.sizeof(bench.ctypes.c_void_p) == 8:
+            self.assertEqual((size, bench.JobLimits.flags.offset, bench.JobLimits.io.offset), (144, 16, 64))
+        self.assertEqual([a.value for a in api.named("AssignProcessToJobObject")[0]], [7, 7])
+        self.assertEqual(api.named("CloseHandle"), [])
+
+    def test_a_job_that_windows_refuses_stops_the_run(self):
+        for name in ("CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject"):
+            with self.subTest(name), self.assertRaisesRegex(OSError, "Windows error 5"):
+                self.job(refuses=name)
+
+    def test_only_a_process_of_the_run_is_ended(self):
+        job, api = self.job(own={41})
+        job.end(41)
+        self.assertEqual([a[0].value for a in api.named("TerminateProcess")], [41])
+        with self.assertRaisesRegex(bench.Failed, "not from this run"):
+            job.end(42)
+        self.assertEqual(len(api.named("TerminateProcess")), 1)
+        self.assertEqual([a[0].value for a in api.named("CloseHandle")], [41, 42])
+        api.refuses = "OpenProcess"
+        with self.assertRaisesRegex(bench.Failed, "gone"):
+            job.end(41)
+
+
 class BuildTest(unittest.TestCase):
     def cargo(self, *artifacts):
         lines = [{"reason": "compiler-artifact", "target": {"name": n, "kind": [k]}, "executable": e}
@@ -540,6 +604,39 @@ class WindowsBreakTest(unittest.TestCase):
                 if driver.poll() is None:
                     driver.kill()
                     driver.wait()
+
+
+@unittest.skipUnless(POSIX, "the stand-in is a POSIX program")
+class WindowsOrphanTest(unittest.TestCase):
+    DRIVER = textwrap.dedent("""
+        import os, subprocess, sys
+        sys.path.insert(0, sys.argv[1])
+        subprocess.CREATE_NEW_PROCESS_GROUP = 0
+        import winprobe
+        winprobe.bench.contain = lambda: print("contained")
+        winprobe.bench.kill_tree = lambda pid: print("killed by number", pid)
+        start = subprocess.Popen
+        def popen(command, **kwargs):
+            if command[0] == "/bin/sh":
+                print("started")
+            return start(command, **kwargs)
+        subprocess.Popen = popen
+        winprobe.held = lambda: os.path.exists(sys.argv[-1]) and os.path.getsize(sys.argv[-1]) > 0
+        winprobe.main(["kill9", "0", *sys.argv[2:]])
+        """)
+
+    def test_a_child_that_outlives_its_tool_is_left_to_the_job(self):
+        """Its number can belong to another program by then, so nothing is ended by number."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "pid"
+            script = 'sleep 300 & echo $! > "$0"; wait'
+            out = subprocess.run([sys.executable, "-c", self.DRIVER, str(HERE), "/bin/sh", "-c", script, str(pidfile)],
+                                 capture_output=True, text=True, timeout=30)
+            left = int(pidfile.read_text())
+            self.addCleanup(gone, left, 0)
+            self.assertEqual(out.stdout.splitlines()[:2], ["contained", "started"], out)
+            self.assertNotIn("killed by number", out.stdout)
+            self.assertIn("orphans=1", out.stdout)
 
 
 @unittest.skipUnless(POSIX, "probe.c is for macOS and Linux")
@@ -610,6 +707,8 @@ def session():
 if sys.argv[1] == "status":
     sys.exit(0 if session() else 3)
 if sys.argv[1] == "stop":
+    if os.environ.get("STOP_FAILS"):
+        sys.exit("The session does not answer.")
     if session():
         os.kill(session(), signal.SIGKILL)
     sys.exit(0 if session() is None else 3)
@@ -618,6 +717,9 @@ assert sys.argv[1:] == ["start", "1h", "-b"], sys.argv
 child = subprocess.Popen(["sleep", "300"], start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 state.write_text(str(child.pid))
+if os.environ.get("ANOTHER_STARTS"):
+    print(f"A session already runs (pid {{child.pid}}). Run 'keepwake stop' first.", file=sys.stderr)
+    sys.exit(4)
 print(f"Awake in the background for 1h (pid {{child.pid}}). Run 'keepwake stop' to end.")
 """
 
@@ -668,6 +770,38 @@ class BackgroundKillTest(unittest.TestCase):
             self.run_kill(lambda pid, env: 0)
         # The system removes a killed process a moment later.
         self.assertTrue(gone(int((self.home / "session.pid").read_text())))
+
+    def test_a_session_that_does_not_stop_on_request_is_ended(self):
+        self.tool["env"]["STOP_FAILS"] = "1"
+        with self.assertRaises(bench.Failed):
+            self.run_kill(lambda pid, env: 0)
+        self.assertTrue(gone(int((self.home / "session.pid").read_text())))
+
+    def test_a_session_that_another_program_starts_is_left_alone(self):
+        self.tool["env"]["ANOTHER_STARTS"] = "1"
+        with self.assertRaisesRegex(bench.Failed, "already runs"):
+            self.run_kill(lambda pid, env: 0)
+        self.addCleanup(lambda: gone(int((self.home / "session.pid").read_text()), 0))
+        self.assertTrue(self.alive())
+
+    def test_a_stop_signal_during_the_start_ends_the_session(self):
+        def run(command, real=subprocess.run, **options):
+            done = real(command, **options)
+            if command[-1] == "-b":
+                signal.raise_signal(signal.SIGTERM)
+            return done
+
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, lambda *_: sys.exit(1)))
+        with mock.patch.object(bench.subprocess, "run", run), self.assertRaises(SystemExit):
+            self.run_kill(lambda pid, env: int(bool(pid)))
+        self.assertTrue(gone(int((self.home / "session.pid").read_text())))
+
+    def test_a_session_that_does_not_end_is_an_error(self):
+        patched(self, bench, end_session=lambda group, pids: False)
+        self.addCleanup(lambda: gone(int((self.home / "session.pid").read_text()), 0))
+        with self.assertRaises(bench.Failed), contextlib.redirect_stderr(io.StringIO()):
+            self.run_kill(lambda pid, env: 0)
+        self.assertIn("does not end", (self.home / "results/samples.tsv").read_text())
 
     def test_a_session_that_already_runs_is_left_alone(self):
         subprocess.run([*self.tool["cmd"], "-b"], env=self.tool["env"], check=True, capture_output=True)
