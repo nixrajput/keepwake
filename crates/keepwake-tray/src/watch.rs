@@ -76,11 +76,11 @@ pub fn follow(
         loop {
             // New watches each time: a folder can be a new one, and a link can point elsewhere.
             // `changed` runs after they start, so that no change falls between two batches.
-            if watched()
-                .and_then(|watched| os::wait(&watched, &changed))
-                .is_err()
-            {
-                thread::park();
+            match watched().and_then(|watched| os::wait(&watched, &changed)) {
+                Ok(()) => {}
+                // A signal ended the wait. The next turn counts as a change, so nothing is lost.
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => thread::park(),
             }
         }
     });
@@ -290,6 +290,42 @@ mod tests {
             app.refresh();
         }
         assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_signal_does_not_stop_the_watch() {
+        unsafe extern "C" {
+            fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
+            fn pthread_self() -> usize;
+            fn pthread_kill(thread: usize, number: i32) -> i32;
+        }
+        extern "C" fn nothing(_: i32) {}
+        // The same number on macOS and Linux, and nothing else here uses it.
+        const SIGWINCH: i32 = 28;
+
+        let dir = std::env::temp_dir().join(format!("keepwake-signal-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (sender, told) = mpsc::channel();
+        let folder = dir.clone();
+        follow(
+            move || of(vec![folder.clone()]),
+            move || {
+                // SAFETY: the call takes nothing and cannot fail.
+                let _ = sender.send(unsafe { pthread_self() });
+            },
+        );
+        let watching = told.recv_timeout(PATIENCE).unwrap();
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+        // SAFETY: the handler does nothing, and the watching thread never ends.
+        unsafe {
+            signal(SIGWINCH, nothing);
+            assert_eq!(pthread_kill(watching, SIGWINCH), 0);
+        }
+        while told.recv_timeout(Duration::from_millis(200)).is_ok() {}
+        fs::write(dir.join("settings"), "a").unwrap();
+        told.recv_timeout(PATIENCE)
+            .expect("a change after a signal");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
