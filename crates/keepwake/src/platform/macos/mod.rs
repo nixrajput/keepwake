@@ -701,9 +701,10 @@ fn exchange(stream: &mut UnixStream, line: &str) -> io::Result<String> {
 }
 
 /// Moves the lid pipes into the child and closes this process's copies.
-pub fn spawn_detached(args: &[OsString], lid: Option<LidBlock>) -> io::Result<Child> {
+pub fn spawn_detached(args: &[OsString], lid: &mut Option<LidBlock>) -> io::Result<Child> {
     let exe = fs::canonicalize(std::env::current_exe()?)?;
     let pipes = lid
+        .take()
         .and_then(LidBlock::into_pipes)
         .map(lid::MovedPipes::new)
         .transpose()?;

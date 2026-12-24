@@ -473,14 +473,15 @@ pub fn start_background(options: &StartOptions) -> Result<Option<Status>, StartE
     let dir = state_dir().map_err(StartError::Runtime)?;
     // Only a look: the session takes the lock itself.
     take_lock(&dir)?;
-    let lid = options
+    // On Linux, it stays here until the session has its own or has failed.
+    let mut lid = options
         .lid
         .then(computer::take_lid)
         .transpose()
         .map_err(StartError::Lid)?;
     let runtime =
         |e: io::Error| StartError::Runtime(format!("Cannot start the background session: {e}."));
-    let mut child = platform::spawn_detached(&options.to_hold_args(), lid).map_err(runtime)?;
+    let mut child = platform::spawn_detached(&options.to_hold_args(), &mut lid).map_err(runtime)?;
     let deadline = Instant::now() + READY_TIMEOUT;
     while Instant::now() < deadline {
         if let Ok(Some(status)) = ask_status(&dir)

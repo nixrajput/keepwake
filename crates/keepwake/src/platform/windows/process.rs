@@ -234,12 +234,12 @@ impl Child {
 
 /// With a lid block, the session finds the guard's stdin as its stdin and the guard's process as its
 /// stdout. `LidBlock::from_parent` takes both.
-pub fn spawn_detached(args: &[OsString], lid: Option<LidBlock>) -> io::Result<Child> {
+pub fn spawn_detached(args: &[OsString], lid: &mut Option<LidBlock>) -> io::Result<Child> {
     let (read, write) = io::pipe()?;
     let write = OwnedHandle::from(write);
     let guard = lid.as_ref().map(LidBlock::handles);
     let process = spawn(args, [guard.map(|g| g.0), guard.map(|g| g.1), Some(&write)])?;
-    if let Some(lid) = lid {
+    if let Some(lid) = lid.take() {
         lid.release();
     }
     Ok(Child {
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn detached_child_reports_its_error() {
-        let mut child = spawn_detached(&["--zz-no-such-option".into()], None).unwrap();
+        let mut child = spawn_detached(&["--zz-no-such-option".into()], &mut None).unwrap();
         let mut text = String::new();
         child
             .stderr
@@ -435,7 +435,7 @@ mod tests {
         let leaked = inheritable_copy(&write.into()).unwrap();
         let start = Instant::now();
         let args = ["--ignored".into(), "--exact".into(), SLEEPER.into()];
-        let mut child = spawn_detached(&args, None).unwrap();
+        let mut child = spawn_detached(&args, &mut None).unwrap();
         drop(leaked);
         read.read_to_end(&mut Vec::new()).unwrap();
         assert!(

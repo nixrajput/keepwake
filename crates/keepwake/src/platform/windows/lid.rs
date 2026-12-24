@@ -52,6 +52,8 @@ use crate::args::LID_GUARD;
 use crate::platform::{GUARD_BUSY, GUARD_STOPPED, LID_NOT_BACK};
 
 const READY: &str = "ready";
+/// Instead of `READY` when the guard cannot rule out that it dies with another program.
+const READY_IN_A_JOB: &str = "ready in a job";
 /// The longest answer that the front process reads from the guard.
 const MAX_ANSWER: u64 = 2048;
 /// "Global" makes the name the same for every signed-in user.
@@ -72,6 +74,10 @@ const RETRY: u32 = WM_APP;
 const MARKER_NOT_OPEN: &str = "The lid guard did not read its restore file first.";
 const ENDS_WITH_CALLER: &str = "The program that started keepwake ends everything that it started when it closes. The lid \
      setting could then not be restored. Start keepwake from another terminal.";
+const MAY_END_WITH_CALLER: &str = "Warning: keepwake runs in a group of programs (a Windows job), \
+     and another program may end the whole group when it closes. keepwake cannot check that. The lid \
+     setting would then stay changed, so this computer would stay awake with the lid closed. 'keepwake \
+     stop' restores it.";
 const NOT_FROM_PARENT: &str =
     "The background session did not receive the lid guard. Start keepwake again.";
 
@@ -118,6 +124,15 @@ fn answer_so_far(answers: &mut BufReader<File>) -> Option<String> {
 
 impl LidBlock {
     pub fn take() -> Result<Self, String> {
+        let (block, answer) = Self::start()?;
+        if answer == READY_IN_A_JOB {
+            let _ = writeln!(io::stderr(), "keepwake: {MAY_END_WITH_CALLER}");
+        }
+        Ok(block)
+    }
+
+    /// Also returns the answer of the guard.
+    fn start() -> Result<(Self, String), String> {
         let failed = |e: io::Error| format!("Cannot start the lid guard: {e}. Try again.");
         let (guard_stdin, stdin) = io::pipe().map_err(failed)?;
         let (stdout, guard_stdout) = io::pipe().map_err(failed)?;
@@ -135,10 +150,16 @@ impl LidBlock {
                 answers: Some(answers),
             }),
         };
-        match answer.map_err(failed)?.as_str() {
-            READY => Ok(block),
+        let answer = answer.map_err(failed)?;
+        match answer.as_str() {
+            READY | READY_IN_A_JOB => Ok((block, answer)),
             "" => Err(GUARD_STOPPED.into()),
-            error => Err(error.into()),
+            // This guard changed nothing. The marker belongs to the other one.
+            GUARD_BUSY => {
+                block.release();
+                Err(answer)
+            }
+            _ => Err(answer),
         }
     }
 
@@ -251,7 +272,7 @@ fn guard_runs() -> bool {
 
 /// A new guard first restores what a dead guard left. Then the drop ends it.
 pub fn restore_lid() -> Result<(), String> {
-    let result = LidBlock::take().map(drop);
+    let result = LidBlock::start().map(drop);
     // A guard that may not stay, because a job would end it, has still restored the setting.
     if !lid_changed() {
         return Ok(());
@@ -500,14 +521,22 @@ fn post(window: usize, message: u32) {
     }
 }
 
-/// True if this process is in a job that Windows ends together with the program that made it.
-/// In a chain of jobs, Windows shows only the innermost one.
-fn dies_with_a_job() -> io::Result<bool> {
+#[derive(Debug, PartialEq)]
+enum Job {
+    None,
+    /// Windows ends everything in it when the last handle to it closes.
+    Kills,
+    /// It does not, but it can be inside other jobs, and Windows shows only the innermost one.
+    MayKill,
+}
+
+/// The job of this process. `spawn` already left every job that lets its programs out.
+fn job() -> io::Result<Job> {
     let mut in_job = 0;
     // SAFETY: the pseudo handle is always valid, null means any job, and `in_job` is a valid out pointer.
     check(unsafe { IsProcessInJob(GetCurrentProcess(), null_mut(), &mut in_job) })?;
     if in_job == 0 {
-        return Ok(false);
+        return Ok(Job::None);
     }
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     // SAFETY: null means the job of this process. The pointer and the size describe `limits`.
@@ -520,7 +549,8 @@ fn dies_with_a_job() -> io::Result<bool> {
             null_mut(),
         )
     })?;
-    Ok(limits.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0)
+    let kills = limits.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0;
+    Ok(if kills { Job::Kills } else { Job::MayKill })
 }
 
 fn answer(line: &str) {
@@ -554,14 +584,16 @@ fn guard() -> Result<ExitCode, Failure> {
     let plans = PowerPlans::default();
     // This also restores what a dead guard left. It needs no guard that lives long, so it comes first.
     let mut held = Held::new(&plans)?;
-    if dies_with_a_job().map_err(failed)? {
-        return Err(ENDS_WITH_CALLER.into());
-    }
+    let ready = match job().map_err(failed)? {
+        Job::None => READY,
+        Job::MayKill => READY_IN_A_JOB,
+        Job::Kills => return Err(ENDS_WITH_CALLER.into()),
+    };
     let result = held.follow(&plans);
     *HELD.lock().unwrap_or_else(PoisonError::into_inner) = Some((plans, held));
     let code = match result {
         Ok(()) => {
-            answer(READY);
+            answer(ready);
             watch_session_and_plan(window);
             ExitCode::SUCCESS
         }
@@ -749,50 +781,63 @@ mod tests {
         assert_eq!(PowerPlans::default().read(1), Ok(None));
     }
 
-    const JOB_KILLS: &str = "KEEPWAKE_TEST_JOB_KILLS";
+    const EXPECTED_JOB: &str = "KEEPWAKE_TEST_JOB";
 
     #[test]
     #[ignore = "another test starts it in a new process"]
     fn see_the_job() {
         // The other test closes stdin after it has put this process into the job.
         io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
-        let kills = std::env::var(JOB_KILLS).unwrap() == "true";
-        assert_eq!(dies_with_a_job().unwrap(), kills);
+        let expected = std::env::var(EXPECTED_JOB).unwrap();
+        assert_eq!(format!("{:?}", job().unwrap()), expected);
+    }
+
+    fn new_job(kills: bool) -> OwnedHandle {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        if kills {
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        // SAFETY: null means default security and no name. The result is a new handle or null.
+        let job = unsafe { own(CreateJobObjectW(null(), null())) }.unwrap();
+        // SAFETY: the handle is open, and the pointer and the size describe `limits`.
+        check(unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of_val(&limits) as u32,
+            )
+        })
+        .unwrap();
+        job
     }
 
     #[test]
-    fn the_guard_sees_a_job_that_would_end_it() {
-        for kills in [true, false] {
-            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            if kills {
-                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            }
-            // SAFETY: null means default security and no name. The result is a new handle or null.
-            let job = unsafe { own(CreateJobObjectW(null(), null())) }.unwrap();
+    fn the_guard_sees_a_job_that_would_or_could_end_it() {
+        // Each list starts with the outer job.
+        for (kills, expected) in [
+            (&[true][..], Job::Kills),
+            (&[false], Job::MayKill),
+            (&[false, true], Job::Kills),
+            (&[true, false], Job::MayKill),
+        ] {
+            let jobs: Vec<_> = kills.iter().map(|&kills| new_job(kills)).collect();
             let child = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--ignored",
                     "--exact",
                     "platform::windows::lid::tests::see_the_job",
                 ])
-                .env(JOB_KILLS, kills.to_string())
+                .env(EXPECTED_JOB, format!("{expected:?}"))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
                 .unwrap();
-            // SAFETY: both handles are open, and the pointer and the size describe `limits`.
-            unsafe {
-                check(SetInformationJobObject(
-                    job.as_raw_handle(),
-                    JobObjectExtendedLimitInformation,
-                    (&raw const limits).cast(),
-                    size_of_val(&limits) as u32,
-                ))
-                .unwrap();
-                check(AssignProcessToJobObject(
-                    job.as_raw_handle(),
-                    child.as_raw_handle(),
-                ))
+            for job in &jobs {
+                // SAFETY: both handles are open.
+                check(unsafe {
+                    AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle())
+                })
                 .unwrap();
             }
             // This closes stdin first.
@@ -800,7 +845,7 @@ mod tests {
             let text = String::from_utf8_lossy(&out.stdout);
             assert!(
                 out.status.success() && text.contains(ONE_PASSED),
-                "kills: {kills}, {out:?}"
+                "{kills:?}, {out:?}"
             );
         }
     }
@@ -925,7 +970,7 @@ mod tests {
         let block = stand_in();
         let guard = block.guard_process().unwrap();
         let args = ["--ignored".into(), "--exact".into(), ADOPT.into()];
-        let mut child = spawn_detached(&args, Some(block)).unwrap();
+        let mut child = spawn_detached(&args, &mut Some(block)).unwrap();
         assert!(!exits_within(&guard, 300));
         let text = io::read_to_string(child.stderr.take().unwrap()).unwrap();
         assert!(

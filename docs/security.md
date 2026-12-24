@@ -28,7 +28,7 @@ On macOS, the lid guard:
 
 It takes no input except the end of the session, and it starts no other program. `sudo` or the password dialog of macOS asks for the password.
 
-On Windows, the lid guard does the same with the lid action of the power plan. It tries again every 2 seconds, until the restore works, a group policy forbids it, or the user signs out. The saved value is in `%ProgramData%\keepwake`. Every user of the computer can change that file, because any user may have to restore the setting. By default, every user can also change the setting itself. keepwake creates this folder. An installer must not create it, because it would then have the wrong access rules.
+On Windows, the lid guard does the same with the lid action of the power plan. It tries again every 2 seconds, until the restore works, a group policy forbids it, or the user signs out. If another program ends the guard, for example because all of them are in one Windows job, the setting stays changed until `keepwake stop` restores it. keepwake refuses `--lid` if it sees such a job, and warns if it cannot rule one out. The saved value is in `%ProgramData%\keepwake`. Every user of the computer can change that file, because any user may have to restore the setting. By default, every user can also change the setting itself. keepwake creates this folder. An installer must not create it, because it would then have the wrong access rules.
 
 ## Accepted risk on macOS
 

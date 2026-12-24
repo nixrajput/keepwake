@@ -562,7 +562,7 @@ fn child_reports_its_session() {
 
 #[test]
 fn detached_child_has_its_own_session() {
-    let mut child = spawn_detached(&child_args("child_reports_its_session"), None).unwrap();
+    let mut child = spawn_detached(&child_args("child_reports_its_session"), &mut None).unwrap();
     assert!(child.stdin.is_none() && child.stdout.is_none());
     let mut text = String::new();
     child
@@ -582,7 +582,7 @@ fn detached_child_has_its_own_session() {
 #[ignore = "runs as the child of detached_child_does_not_keep_the_descriptors_of_the_caller"]
 #[expect(clippy::zombie_processes, reason = "the test ends the child")]
 fn child_starts_another_child() {
-    let mut child = spawn_detached(&child_args("child_waits_for_its_end"), None).unwrap();
+    let mut child = spawn_detached(&child_args("child_waits_for_its_end"), &mut None).unwrap();
     let mut ready = [0; 6];
     child.stderr.take().unwrap().read_exact(&mut ready).unwrap();
     println!("child {}", child.id());
@@ -865,10 +865,24 @@ fn child_holds_the_lid_lock() {
 
 #[test]
 #[ignore = "needs systemd-logind and a local session"]
+fn logind_lid_lock_of_the_caller_covers_a_slow_start() {
+    let mut block = Some(LidBlock::take().unwrap());
+    // This child never takes a lock of its own.
+    let child = spawn_detached(&child_args("child_waits_for_its_end"), &mut block).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    wait_for("handle-lid-switch", true);
+    drop(block);
+    wait_for("handle-lid-switch", false);
+    end(child);
+}
+
+#[test]
+#[ignore = "needs systemd-logind and a local session"]
 fn logind_lid_lock_belongs_to_the_detached_session() {
     let block = LidBlock::take().unwrap();
     wait_for("handle-lid-switch", true);
-    let mut child = spawn_detached(&child_args("child_holds_the_lid_lock"), Some(block)).unwrap();
+    let mut block = Some(block);
+    let mut child = spawn_detached(&child_args("child_holds_the_lid_lock"), &mut block).unwrap();
     let mut stderr = child.stderr.take().unwrap();
     let mut said = |word: &str| {
         let mut buf = vec![0; word.len() + 1];
@@ -876,6 +890,7 @@ fn logind_lid_lock_belongs_to_the_detached_session() {
         assert_eq!(buf, format!("{word}\n").as_bytes());
     };
     said("held");
+    drop(block);
     // logind frees the lock of this process a moment after it closed, so look until only one is left.
     let pid = child.id().to_string();
     let only_the_child = || {

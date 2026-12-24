@@ -191,8 +191,8 @@ fn close_inherited_on_exec() -> io::Result<()> {
     Ok(())
 }
 
-/// The session takes its own lid lock, so this one only covers the start.
-pub fn spawn_detached(args: &[OsString], _lid: Option<LidBlock>) -> io::Result<Child> {
+/// The session takes its own lid lock, so the caller must keep this one until the session is ready.
+pub fn spawn_detached(args: &[OsString], _lid: &mut Option<LidBlock>) -> io::Result<Child> {
     close_inherited_on_exec()?;
     let mut command = Command::new(std::env::current_exe()?);
     command
