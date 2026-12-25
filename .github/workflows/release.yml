@@ -432,6 +432,7 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          bash release/check-newer.sh tap/Formula/keepwake.rb "$TAG"
           mkdir -p tap/Formula
           mv package-manifests/keepwake.rb tap/Formula/
           cd tap
@@ -467,6 +468,7 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          bash release/check-newer.sh bucket/bucket/keepwake.json "$TAG"
           mkdir -p bucket/bucket
           mv package-manifests/keepwake.json bucket/bucket/
           cd bucket
