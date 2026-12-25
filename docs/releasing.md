@@ -41,6 +41,8 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 
 ## Set up once
 
+Do the settings of GitHub in the browser. Each `gh` command in this list, also behind a link, needs the [full login](#the-full-login-for-a-short-time). After step 7, [go back to the narrow token](#the-full-login-for-a-short-time).
+
 1. Make the first signing key, as below. Commit the public key.
 2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
@@ -56,7 +58,7 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
    - Turn off "Allow administrators to bypass configured protection rules".
 6. Store the private key in `release-signing`, as below.
 7. Make the three package tokens, as in [Tokens](#tokens). Store them in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
-8. Publish both packages to crates.io by hand once. Then, for each package:
+8. Publish both packages to crates.io by hand once. This needs a token of crates.io, not of GitHub. Run `cargo logout` after it, and delete the token at <https://crates.io/settings/tokens>. Then, for each package:
    - Add a trusted publisher: this repo, workflow `release.yml`, environment `crates-io`.
    - Turn on "Require trusted publishing for all new versions".
 
@@ -80,25 +82,43 @@ The job `tokens` runs before anything is published. It fails if a token is missi
 
 To replace a token:
 
-1. Make a new one at <https://github.com/settings/personal-access-tokens/new> with an expiry of 90 days or less.
-2. Run `gh secret set <name> --env release-packages --repo nixrajput/keepwake` and paste it.
-3. Delete the old one at <https://github.com/settings/personal-access-tokens>.
+1. Take the [full login](#the-full-login-for-a-short-time).
+2. Make a new token at <https://github.com/settings/personal-access-tokens/new> with an expiry of 90 days or less.
+3. Run `gh secret set <name> --env release-packages --repo nixrajput/keepwake` and paste it.
+4. Delete the old token at <https://github.com/settings/personal-access-tokens>.
+5. If you have no other secret to store, [go back to the narrow token](#the-full-login-for-a-short-time).
 
 ### A narrow token for daily work
 
-The normal login of `gh` has the `repo` scope. A thief who has that token can approve a release job, so the thief can sign. Use a fine-grained token every day, and the full login only for the setup.
+The normal login of `gh` has the `repo` scope. A thief who has that token can approve a release job, so the thief can sign. Use a fine-grained token every day, and the full login only for the steps that name it.
 
-1. Make a fine-grained token: only `nixrajput/keepwake`, 90 days or less, with "Contents", "Issues" and "Pull requests" as read and write, and "Actions" and "Commit statuses" as read. Save it in a password manager, because step 5 needs it again. Do not give it "Administration", "Deployments", "Environments", "Secrets" or "Workflows".
+1. Make a fine-grained token: only `nixrajput/keepwake`, 90 days or less, with "Contents", "Issues" and "Pull requests" as read and write, and "Actions" and "Commit statuses" as read. Save it in a password manager, because you need it again after each use of the full login. Do not give it "Administration", "Deployments", "Environments", "Secrets" or "Workflows".
 2. Run `gh auth logout`, then `gh auth login --with-token`, paste the token and press Ctrl+D. `gh` then keeps it in the keychain.
 3. Approve releases in the browser. That needs no token.
-4. For the setup, log in with the browser:
+
+With the narrow token, `gh` can no longer:
+
+- approve a job, or change secrets, environments, rulesets and settings
+- start a workflow or run a job again. Use the browser: "Run workflow" and "Re-run failed jobs"
+- push a change of a file in `.github/workflows` over HTTPS
+- show all check results of a pull request, because these tokens have no permission for checks
+- change any other repo, read another private repo, or create a repo or a gist. Each other owner needs its own token
+
+A token with "Contents: write" can still publish an unsigned GitHub release. An SSH key is not limited by any of this. It can push to every repo of the account, so protect it with a passphrase or a hardware key.
+
+### The full login for a short time
+
+The commands `gh secret` and `gh api -X POST` in this file need it.
+
+1. Make sure that the narrow token is in the password manager. Then log in with the browser:
 
    ```sh
    gh auth login --web
    ```
 
    This replaces the narrow token in the keychain, also if you set `GH_CONFIG_DIR` to another folder. The keychain has one entry for each account.
-5. After the setup, log out and log in with the narrow token again. Paste it and press Ctrl+D:
+2. Run the commands that need the full login. If one of them reads the clipboard, copy the value now, because the login can change the clipboard.
+3. Go back to the narrow token. Paste it after the second command and press Ctrl+D:
 
    ```sh
    gh auth logout
@@ -106,16 +126,6 @@ The normal login of `gh` has the `repo` scope. A thief who has that token can ap
    ```
 
    With `gh` 2.106.0 or newer, the logout also ends the token of the browser login. If it cannot confirm that, it reports an error and keeps the token, so run it again. With an older version, revoke "GitHub CLI" at <https://github.com/settings/applications>. That ends every browser login of `gh`, on every computer.
-
-With the narrow token, `gh` can no longer:
-
-- approve a job, or change secrets, environments, rulesets and settings
-- start a workflow, for example the rehearsal. Use the "Run workflow" button in the browser
-- push a change of a file in `.github/workflows` over HTTPS
-- show all check results of a pull request, because these tokens have no permission for checks
-- reach any other repo or organisation, or create a repo or a gist. Each other owner needs its own token
-
-A token with "Contents: write" can still publish an unsigned GitHub release. An SSH key is not limited by any of this. It can push to every repo of the account, so protect it with a passphrase or a hardware key.
 
 ## The signing key
 
@@ -151,13 +161,15 @@ Paste the private key into a password manager and save it. Then clear the clipbo
 
 ### Store the private key
 
-Do this after the environment `release-signing` exists. Copy the private key from the password manager. The second command must print nothing. It compares the key with the newest public key.
+Do this after the environment `release-signing` exists. Take the [full login](#the-full-login-for-a-short-time) first. Then copy the private key from the password manager. The first command must print nothing. It compares the key with the newest public key.
 
 ```sh
 pbpaste | openssl pkey -pubout | diff - <(tail -n +4 "$(LC_ALL=C ls release/keys/*.pub.pem | tail -n 1)")
 pbpaste | gh secret set KEEPWAKE_SIGNING_KEY --env release-signing --repo nixrajput/keepwake
 pbcopy </dev/null
 ```
+
+Then [go back to the narrow token](#the-full-login-for-a-short-time).
 
 ### Change the signing key
 
@@ -172,9 +184,14 @@ Do this once a year, in month 10 or 11.
 
 ### If the signing key leaked
 
-1. Find the name of the leaked key in `release/keys/`. If it is the newest key, delete the secret: `gh secret delete KEEPWAKE_SIGNING_KEY --env release-signing --repo nixrajput/keepwake`.
-2. Revoke every token at <https://github.com/settings/tokens> and <https://github.com/settings/applications>. Check the SSH keys at <https://github.com/settings/keys>, and end other sessions at <https://github.com/settings/sessions>.
-3. Check all releases, tags and package versions for one that you did not make.
+1. Find the name of the leaked key in `release/keys/`. If it is the newest key, take the [full login](#the-full-login-for-a-short-time) and delete the secret: `gh secret delete KEEPWAKE_SIGNING_KEY --env release-signing --repo nixrajput/keepwake`.
+2. Revoke every token. This also ends your own logins of `gh`.
+   - Classic tokens: <https://github.com/settings/tokens>
+   - Fine-grained tokens: <https://github.com/settings/personal-access-tokens>. These are the narrow token, `HOMEBREW_TAP_GITHUB_TOKEN`, `SCOOP_TAP_GITHUB_TOKEN` and `APT_REPO_GITHUB_TOKEN`.
+   - Apps, with the browser login of `gh`: <https://github.com/settings/applications>
+
+   Check the SSH keys at <https://github.com/settings/keys>, and end other sessions at <https://github.com/settings/sessions>.
+3. Check all releases, tags and package versions for one that you did not make. Then make [a new narrow token](#a-narrow-token-for-daily-work) and [three new package tokens](#tokens). If `gh auth logout` fails, because its token is gone already, run `gh auth logout --no-revoke`.
 4. Run `bash release/new-key.sh --leaked <name> </dev/null | pbcopy`. It marks that key as leaked.
    - If it is the newest key, the script also makes a new one, also on the day that the leaked key was made. The leaked key does not sign the new one, because a thief could do the same. Save the new private key.
    - If a newer key exists, the script makes no key, and the clipboard is empty. The newer key continues to sign. If it leaked too, run the command again with its name.
@@ -186,7 +203,7 @@ Do this once a year, in month 10 or 11.
 
 1. In a pull request, set the new version in `Cargo.toml` (twice) and in `dist.toml`. Run `cargo check` to update `Cargo.lock`.
 2. In the same pull request, rename the section `[Unreleased]` in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`.
-3. After the merge, rehearse: `gh workflow run release.yml`. It builds every file and publishes nothing.
+3. After the merge, rehearse in the browser: open <https://github.com/nixrajput/keepwake/actions/workflows/release.yml> and select "Run workflow" for `main`. It builds every file and publishes nothing.
 4. Tag the merge commit and push the tag:
 
    ```sh
@@ -216,7 +233,7 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 - **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
 - **The job runs twice, or runs for an older release that is already there:** no package changes, so the job leaves the site as it is and makes no commit. If another file is wrong, it makes the site again, as below.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
-- **Somebody changed the signed text of `InRelease`, a `Packages` file or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. If any other file is changed, missing or too much, for example `Release` or `Release.gpg`, the job makes every file again and names the first such file in a warning. It does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. So look at the last commits of the repo before you approve the job.
+- **Somebody changed the signed text of `InRelease`, a `Packages` file or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. If any other file is changed, missing or too much, for example `Release` or `Release.gpg`, the job makes every file again and names the first such file in a warning. It does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. It also does not notice if an index file of the version before is missing under its hash. Only a computer with a cached old index asks for that file, for about 10 minutes. A second run does not bring it back. Revert the commit that deleted it. So look at the last commits of the repo before you approve the job.
   1. Unless you changed it yourself, treat `APT_REPO_GITHUB_TOKEN` as stolen. Delete it and make a new one, as in [Tokens](#tokens).
   2. Revert the commits in `nixrajput/apt` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
   3. Run the failed job again.
@@ -227,15 +244,17 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 ### Start the apt repository again
 
-Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user.
+Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user. The commands use your SSH key, so they work with each login of `gh`.
 
 ```sh
-git clone https://github.com/nixrajput/apt.git nixrajput-apt
+git clone git@github.com:nixrajput/apt.git nixrajput-apt
 cd nixrajput-apt
-git rm -r --quiet dists pool
+git rm -r --quiet --ignore-unmatch dists pool
 git commit -m "chore: start the repository again"
 git push
 ```
+
+If `git commit` says "nothing to commit", both folders are gone already, and you are done.
 
 ### The key of the apt repository
 
@@ -247,7 +266,7 @@ CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg
 
 1. Run `bash release/new-apt-key.sh | pbcopy`. While the script runs, `gpg` keeps the private key in a temporary folder outside the repo. After that, it is only in the clipboard.
 2. Paste it into a password manager and save it.
-3. Store it, and clear the clipboard. The first command must print "The key of the apt repository is valid."
+3. Take the [full login](#the-full-login-for-a-short-time). Then copy the private key from the password manager again, store it and clear the clipboard. The first command must print "The key of the apt repository is valid."
 
    ```sh
    APT_SIGNING_KEY="$(pbpaste)" bash release/check-apt-key.sh
@@ -255,6 +274,7 @@ CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg
    pbcopy </dev/null
    ```
 
+   Then [go back to the narrow token](#the-full-login-for-a-short-time).
 4. Commit `release/apt-key.asc` and merge it in a pull request. Until then, a release stops at the job `verify` or `tokens`.
 
 To change the key:
@@ -292,4 +312,5 @@ winget has no job. Do this by hand after each release, on Windows:
    - Once per computer, run `winget settings --enable LocalManifestFiles` in a terminal with administrator rights. Without it, winget refuses a local manifest.
    - Run `winget install --manifest <folder>`.
    - To turn the setting off again, run `winget settings --disable LocalManifestFiles`.
-5. Submit it with `wingetcreate submit <folder>`. This opens a pull request in `microsoft/winget-pkgs`.
+5. Submit it with `wingetcreate submit <folder>`. This opens a pull request in `microsoft/winget-pkgs`. `wingetcreate` does not use the login of `gh`. It asks for its own login in the browser, and it does not accept a fine-grained token.
+6. Delete the login of that program with `wingetcreate token --clear`.
