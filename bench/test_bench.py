@@ -60,14 +60,23 @@ class ParseTest(unittest.TestCase):
             bench.idle_sums(counted, counted, [4])
 
     def test_a_tool_needs_every_block_of_its_mode(self):
-        keepwake = bench.NEED["linux"]["keepwake"]
-        self.assertTrue(bench.blocks(keepwake, keepwake))
-        for part in (bench.LOGIND_SLEEP, bench.LOGIND_IDLE, bench.DESKTOP, bench.LOGIND_SLEEP | bench.LOGIND_IDLE):
-            self.assertFalse(bench.blocks(part, keepwake))
+        sleep, idle, desktop = bench.LOGIND_SLEEP, bench.LOGIND_IDLE, bench.DESKTOP
+        for tool, enough, parts in (("keepwake", sleep | desktop, (sleep, idle, desktop, sleep | idle, idle | desktop)),
+                                    ("systemd-inhibit", sleep | idle, (sleep, idle, desktop, sleep | desktop))):
+            with self.subTest(tool):
+                self.assertTrue(bench.blocks(enough, bench.NEED["linux"][tool]))
+                for part in parts:
+                    self.assertFalse(bench.blocks(part, bench.NEED["linux"][tool]))
         self.assertFalse(bench.blocks(0, 0))
         self.assertFalse(bench.blocks(bench.ORPHAN_LOCK, 0))
         self.assertTrue(bench.blocks(bench.DESKTOP, 0))
         self.assertFalse(bench.blocks(bench.MAC_OTHER, bench.NEED["macos"]["keepwake"]))
+
+    def test_keepwake_takes_the_idle_lock_only_with_the_display(self):
+        self.assertNotIn("-d", gate.KEEPWAKE_ARGS)
+        source = (bench.ROOT / "crates/keepwake/src/platform/linux/inhibit.rs").read_text(encoding="utf-8")
+        for line in ('SLEEP: &str = "sleep";', "let what = if display { SLEEP_AND_IDLE } else { SLEEP };"):
+            self.assertIn(line, source)
 
 
 @unittest.skipUnless(POSIX, "probe.c is for macOS and Linux")

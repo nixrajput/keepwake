@@ -62,7 +62,7 @@ ORPHAN_LOCK = 8  # a logind lock whose process is dead. It is never a tool's own
 # rival at its first call.
 DEFAULT_NEED = {"macos": SYSTEM_SLEEP, "linux": 0, "windows": 0}
 NEED = {"macos": {"keepwake": SYSTEM_SLEEP},
-        "linux": {"keepwake": LOGIND_SLEEP | LOGIND_IDLE | DESKTOP, "systemd-inhibit": LOGIND_SLEEP | LOGIND_IDLE},
+        "linux": {"keepwake": LOGIND_SLEEP | DESKTOP, "systemd-inhibit": LOGIND_SLEEP | LOGIND_IDLE},
         "windows": {"keepwake": 0}}
 REAL_SETTINGS = {
     "keepingyouawake": "KeepingYouAwake reads your real macOS preferences, not the temporary home folder.",

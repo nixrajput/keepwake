@@ -60,6 +60,17 @@ keepwake must have no more idle wakeups and no more context switches than the OS
 - On Windows, a program that a tool leaves behind stays until the probe or the run ends. `bench.py` does not end it by its number, because Windows can give that number to another program.
 - The hash of wakepy and caffeine-ng covers their start script only, not their Python files.
 - A rival's clock stops at its first sleep block. keepwake's stops when it holds every block that its mode needs.
+- On Linux, the tools do not ask for the same blocks, and keepwake asks for less than some of them. KDE keeps the screen on for an `idle` block, so keepwake asks for one only with `--display`:
+
+  | Tool | logind | Desktop |
+  | --- | --- | --- |
+  | keepwake | `sleep` | suspend |
+  | systemd-inhibit | `sleep` and `idle` | nothing |
+  | keepalive | `sleep` | suspend, GNOME only |
+  | keepawake-rs | `idle` | nothing |
+  | wakepy | nothing | suspend |
+
+- On macOS, all tools ask for the same block, and keepalive also asks for `PreventSystemSleep`.
 - Linux desktop inhibitors and the Windows execution state name no process. The suite refuses to start a tool when one is already set. In the idle window only the first tool, keepwake, is checked alone.
 - On Linux and Windows, a tree whose threads change during the idle window is refused. A thread that starts and ends inside the window is not seen.
 - Linux counts voluntary context switches as wakeups, and Windows has only context switches. So on Windows both lines use the same number.
