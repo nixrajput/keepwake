@@ -74,7 +74,7 @@ GitHub adds "Metadata: read" to each fine-grained token. Give nothing else.
 
 `nixrajput/homebrew-tap` holds the packages of several tools. So `HOMEBREW_TAP_GITHUB_TOKEN` can change the package of each of them, not only of keepwake. If it is stolen, check every file in the tap.
 
-The job `homebrew` changes only `Formula/keepwake.rb`. If another tool changes the tap at the same moment, GitHub refuses the push and the job fails. It never forces a push. Run the failed job again: it then starts from the new state of the tap.
+The job `homebrew` changes only `Formula/keepwake.rb`. If another tool changes the tap at the same moment, GitHub refuses the push and the job fails. It never forces a push. Run the failed job again: it then starts from the new state of the tap. If a newer release is already in the tap or the Scoop bucket, the job of an older release stops and changes nothing.
 
 The job `tokens` runs before anything is published. It fails if a token is missing, expired, valid for more than 90 days, not fine-grained, or not able to push. It warns in the last 14 days.
 
@@ -212,9 +212,24 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 - **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt-keepwake --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
 - **The job runs twice:** the packages stay the same. The index gets a new date, so there is one more commit. This does no harm.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
-- **A file in the repo was changed by hand:** the job stops, because it takes an old package only if the signed index names it. Find out who changed it. Then delete `dists/stable/InRelease` and run the job again. The repository then starts again with the new version only.
+- **Somebody changed the index or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it.
+  1. Unless you changed it yourself, treat `APT_REPO_GITHUB_TOKEN` as stolen. Delete it and make a new one, as in [Tokens](#tokens).
+  2. Revert the commits in `nixrajput/apt-keepwake` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
+  3. Run the failed job again.
 - **Caches:** GitHub Pages can serve the old index for about 10 minutes. The index files of the last version stay under their hash, so an old index still works.
 - **No `Valid-Until`:** apt could then refuse an old index that somebody serves again. But the index would need a new signature every few days, so a job would have to use the key without your approval. That is the greater risk. [security.md](security.md#with-apt) names what remains.
+
+### Start the apt repository again
+
+Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user.
+
+```sh
+git clone https://github.com/nixrajput/apt-keepwake.git
+cd apt-keepwake
+git rm -r --quiet dists pool
+git commit -m "chore: start the repository again"
+git push
+```
 
 ### The key of the apt repository
 
@@ -239,8 +254,9 @@ CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg
 To change the key:
 
 1. Follow the steps above with `bash release/new-apt-key.sh --replace | pbcopy`.
-2. Write in `CHANGELOG.md` that users of apt must fetch the new key, with the command from the README. Until they do, their `apt-get update` fails.
-3. Make a release. The new index names only the new version, because the new key did not sign the old index.
+2. In the same pull request, write in `CHANGELOG.md` that users of apt must fetch the new key, with the two commands from the README. Until they do, their `apt-get update` fails.
+3. Make a release on the day of the merge. New users get the new key from that moment, but the index still has the old signature.
+4. Before you approve the job `apt`, [start the apt repository again](#start-the-apt-repository-again). Otherwise the job stops, because the new key did not sign the old index. If it stopped already, do this step and run the job again.
 
 If the key leaked, change it at once. Then do steps 2, 3 and 6 of [If the signing key leaked](#if-the-signing-key-leaked). A computer trusts the leaked key until its user fetches the new one, so the advisory must say so. A thief also needs the site or the connection of the user to use the key.
 

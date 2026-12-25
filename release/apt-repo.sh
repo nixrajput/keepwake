@@ -26,11 +26,11 @@ done
 
 # The repository is a place where another person could add a file, and the new index would sign it.
 # So an old package is taken only if the old index has a good signature and names the package.
-if [ ! -e "$old/dists/stable/InRelease" ]; then
-    echo "$old has no index yet. The new repository starts with this version."
-elif ! release=$(verify --output - "$old/dists/stable/InRelease" 2>/dev/null); then
-    echo "::warning::$key did not sign the old index. The older versions are left out. This is right only after a change of the key." >&2
+if [ ! -e "$old/dists" ] && [ ! -e "$old/pool" ]; then
+    echo "$old has no index and no packages. The new repository starts with this version."
 else
+    release=$(verify --output - "$old/dists/stable/InRelease" 2>/dev/null) ||
+        fail "$key did not sign the index of the repository. Nothing was changed. If you did not change the key, treat the token as stolen. Follow 'The apt repository' in docs/releasing.md."
     awk '/^[^ ]/ { on = /^SHA256:/; next } on { print $1 "  " $3 }' <<<"$release" >"$GNUPGHOME/indexes"
     [ -s "$GNUPGHOME/indexes" ] || fail "The old index names no files."
     (cd "$old/dists/stable" && sha256sum --check --strict --quiet "$GNUPGHOME/indexes") || fail "An old index file was changed."
@@ -90,11 +90,10 @@ verify InRelease
 verify Release.gpg Release
 
 cd ../..
-cp "$key" keepwake.asc
 touch .nojekyll # GitHub Pages then serves the files as they are
 cat >README.md <<'END'
 # apt repository of keepwake
 
 The release workflow of [keepwake](https://github.com/nixrajput/keepwake) makes every file here. Do not change them by hand: the next release would stop.
-[How to install keepwake](https://github.com/nixrajput/keepwake#install)
+[How to install keepwake](https://github.com/nixrajput/keepwake#install). Take the key only from there, never from this repo.
 END

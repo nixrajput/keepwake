@@ -39,7 +39,7 @@ candidate() {
     apt-get "${options[@]}" update >log 2>&1 || return 1
     apt-cache "${options[@]}" policy keepwake | sed -n 's/^ *Candidate: //p'
 }
-check_key() { APT_KEY=$PWD/key.asc bash "$here/check-apt-key.sh" >log 2>&1; }
+check_key() { APT_KEY=$PWD/${file:-key.asc} bash "$here/check-apt-key.sh" >log 2>&1; }
 
 private=$(APT_KEY=$PWD/key.asc bash "$here/new-apt-key.sh" 2>/dev/null)
 must check_key
@@ -56,6 +56,26 @@ other=$(APT_KEY=$PWD/other.asc bash "$here/new-apt-key.sh" 2>/dev/null)
 APT_SIGNING_KEY=$other must_not "does not belong" check_key
 ! APT_KEY=$PWD/other.asc bash "$here/new-apt-key.sh" >log 2>&1 || fail "A key was replaced without --replace."
 
+# Makes a key with the algorithm $1 and the life $2, and adds its part $4 (public or private) to the file $3.
+odd_key() {
+    local home part=--export
+    [ "$4" = public ] || part=--export-secret-keys
+    home=$(mktemp -d -p "$tmp")
+    GNUPGHOME=$home gpg --batch --quiet --passphrase '' --quick-generate-key odd "$1" sign "$2" 2>/dev/null
+    GNUPGHOME=$home gpg --batch --armor "$part" >>"$3"
+    GNUPGHOME=$home gpgconf --kill all
+}
+odd_key ed25519 2y private.asc private
+file=private.asc must_not "Treat that key as leaked" check_key
+odd_key ed25519 0 endless.asc public
+file=endless.asc must_not "has no end date" check_key
+odd_key ed25519 3y long.asc public
+file=long.asc must_not "more than 2 years" check_key
+odd_key rsa3072 2y rsa.asc public
+file=rsa.asc must_not "not an Ed25519 key" check_key
+cat key.asc other.asc >both.asc
+file=both.asc must_not "must hold one key" check_key
+
 mkdir empty
 sample 1.2.0
 must repo empty one 1.2.0
@@ -66,6 +86,8 @@ sed -i 's/^Version: 1.2.0/Version: 9.9.9/' changed/dists/stable/main/binary-amd6
 gzip -9nkf changed/dists/stable/main/binary-amd64/Packages
 for file in changed/dists/stable/main/binary-amd64/by-hash/SHA256/*; do cp changed/dists/stable/main/binary-amd64/Packages "$file"; done
 ! candidate changed key.asc >/dev/null || fail "apt accepts a changed index."
+# The token of the repository can change its files. So users must not get the key from there.
+! grep -rl "PUBLIC KEY BLOCK" one || fail "The repository offers a key."
 
 # The next version keeps the first one, and the same job can run twice.
 sample 1.10.0
@@ -86,6 +108,17 @@ must_not "An old index file was changed" repo changed refused 1.10.0
 sample 1.10.0 different
 must_not "A version never changes" repo two refused 1.10.0
 
+mkdir vother && sed 's/^Package: .*/Package: other/' root/DEBIAN/control >control && mv control root/DEBIAN/
+dpkg-deb --root-owner-group --build root vother/other.deb >/dev/null
+must_not "is the package 'other_1.10.0_arm64'" repo two refused other
+
+# A replaced index, or one that was removed alone, stops the job. A silent new start would hide a stolen token.
+cp -R two foreign && sed -i 's/^Origin: .*/Origin: other/' foreign/dists/stable/InRelease
+must_not "did not sign the index" repo foreign refused 1.10.0
+cp -R two removed && rm removed/dists/stable/InRelease
+must_not "did not sign the index" repo removed refused 1.10.0
+[ ! -e refused/dists/stable/InRelease ] || fail "A refused repository has an index."
+
 # Only the 5 newest versions stay, by number and not by text.
 last=two
 for version in 1.10.1 1.11.0 2.0.0 2.0.1; do
@@ -98,12 +131,14 @@ done
 [ "$(candidate $last key.asc)" = 2.0.1 ] || fail "apt does not offer 2.0.1."
 [ "$(find $last/dists -path '*binary-amd64/by-hash/*' -type f | wc -l)" -eq 4 ] || fail "Old index files stay."
 
-# After a change of the key, the repository starts again with the new version.
+# After a change of the key, the job stops until the owner removes the old index and packages, as
+# docs/releasing.md says. The repository then starts again with the new version.
 cp other.asc key.asc
-must_not "No secret key" repo $last refused 2.0.1
+must_not "No secret key" repo empty refused 2.0.1
 private=$other
+must_not "did not sign the index" repo $last refused 2.0.1
+rm -r "$last/dists" "$last/pool"
 must repo $last fresh 2.0.1
-grep -q '::warning::' log || fail "No warning about the older versions."
 [ "$(cd fresh/pool && echo *)" = "keepwake_2.0.1_amd64.deb keepwake_2.0.1_arm64.deb" ] || fail "A package without a signed index was kept."
 [ "$(candidate fresh other.asc)" = 2.0.1 ] || fail "apt refuses the new key."
 echo "apt takes the signed repository only, and a changed file, index or key is refused."

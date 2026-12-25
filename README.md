@@ -107,11 +107,12 @@ keepwake start 2h --lid
 brew install nixrajput/tap/keepwake
 ```
 
-**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of keepwake. This needs `curl`:
+**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of keepwake. This needs `curl` (`sudo apt-get install curl`):
 
 ```sh
 sudo install -d -m 755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/keepwake.asc https://nixrajput.github.io/apt-keepwake/keepwake.asc
+sudo curl -fsSLo /etc/apt/keyrings/keepwake.asc https://raw.githubusercontent.com/nixrajput/keepwake/main/release/apt-key.asc
+sudo chmod 644 /etc/apt/keyrings/keepwake.asc
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/keepwake.asc] https://nixrajput.github.io/apt-keepwake stable main" | sudo tee /etc/apt/sources.list.d/keepwake.list
 sudo apt-get update
 sudo apt-get install keepwake
@@ -162,7 +163,7 @@ The files are for 64-bit processors: Intel, AMD and ARM on macOS and Linux, Inte
 
 ### Update and remove
 
-First run `keepwake stop` and select "Quit" in the tray menu, so that nothing of keepwake stays active.
+First run `keepwake stop` and select "Quit" in the tray menu, so that nothing of keepwake stays active. Remove keepwake before you install it in another way. Otherwise an older copy, for example in `~/.local/bin`, can run in place of the new one.
 
 | Installed with | Update | Remove |
 | --- | --- | --- |
@@ -176,10 +177,11 @@ First run `keepwake stop` and select "Quit" in the tray menu, so that nothing of
 These files stay after a removal. Delete them yourself if you do not need them:
 
 - your [settings file](#settings)
-- the session folder: `/var/tmp/keepwake-<user id>` on Linux, `%LOCALAPPDATA%\keepwake` on Windows
+- the session folder: `/var/tmp/keepwake-<user id>` on Linux, `%LOCALAPPDATA%\keepwake` on Windows. On macOS, it is the folder of the settings file
+- the folder of the lid setting, if you used `--lid`: `/private/var/db/keepwake` on macOS, `%ProgramData%\keepwake` on Windows
 - a line with `keepwake/env.sh` in your shell files, if you used the script on macOS or Linux. Delete it before you delete the folder `~/.config/keepwake`.
 
-The key of the apt repository changes at least every 2 years. If `apt-get update` then reports a wrong or expired signature, run the `curl` command for the key again.
+The key of the apt repository changes at least every 2 years, and the [changelog](https://github.com/nixrajput/keepwake/blob/main/CHANGELOG.md) names each change. If `apt-get update` then reports a wrong or expired signature, run the `curl` command for the key and the `chmod` command again. Never take a key from the apt repository itself.
 
 ### Prerequisites
 
