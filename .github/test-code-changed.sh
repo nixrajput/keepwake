@@ -43,15 +43,16 @@ check() {
 }
 own='s/0\.1\.0/0.2.0/'
 check false "a document" README.md 's/text/more/'
-check false "a new version of keepwake" Cargo.toml "$own" crates/keepwake/Cargo.toml "$own" Cargo.lock "$own" \
+check true "a new version of keepwake" Cargo.toml "$own" crates/keepwake/Cargo.toml "$own" Cargo.lock "$own" \
     dist.toml "2$own" README.md 's/text/more/'
 check true "a source file" main.rs 's/code/more/'
 check true "a new version of a dependency in Cargo.lock" Cargo.lock 's/0\.2\.191/0.2.192/'
 check true "both versions in Cargo.lock" Cargo.lock "$own;s/0\\.2\\.191/0.2.192/"
 check true "a new version of a dependency in its own section" Cargo.toml 's/6\.8\.0/6.9.0/'
+check true "only the pin of keepwake" Cargo.toml 's/"=0\.1\.0"/"=0.2.0"/'
 check true "a new source of keepwake" Cargo.toml 's/path = "crates/path = "other/'
 check true "a new version of a dependency in one line" crates/keepwake/Cargo.toml 's/"0\.2"/"0.3"/'
 check true "another value in dist.toml" dist.toml 's/MIT/ISC/'
 check true "a version in another section of dist.toml" dist.toml "6$own"
 [ "$(bash "$script" push main)" = code=true ] || { echo "FAILED: a push must always count as code." >&2 && exit 1; }
-echo "Only documents and the version of keepwake skip the heavy jobs."
+echo "A document skips the heavy jobs. Code, a dependency and the pin of keepwake do not."

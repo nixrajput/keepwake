@@ -56,7 +56,7 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-pub fn wait(watched: &Watched, ready: impl FnOnce()) -> io::Result<()> {
+pub fn wait(watched: &Watched, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     // SAFETY: kqueue takes nothing, and the result is checked below.
     let queue = unsafe { kqueue() };
     if queue < 0 {
@@ -82,7 +82,7 @@ pub fn wait(watched: &Watched, ready: impl FnOnce()) -> io::Result<()> {
         // An error means that it has ended already, which the read after `ready` sees.
         let _ = add(&queue, &Event::new(pid as usize, PROCESS, EXIT));
     }
-    ready();
+    ready()?;
     let mut event = Event::new(0, 0, 0);
     // SAFETY: there is room for one event, and a null timeout waits without end.
     match unsafe {

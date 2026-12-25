@@ -7,7 +7,8 @@ documents='.*\.md|\.github/ISSUE_TEMPLATE/.*|\.github/FUNDING\.yml|\.coderabbit\
 manifests='Cargo\.toml|Cargo\.lock|dist\.toml|crates/[^/]+/Cargo\.toml'
 
 # Prints the manifests of commit $1 without the versions of the packages in this repo. A document change
-# may raise those. The version of a dependency stays, because the checks must run for it.
+# may raise those. The version of a dependency stays, also in the pin of keepwake, because the checks must
+# run for it.
 without_own_versions() {
     local files file
     files=$(git ls-tree -r --name-only "$1" | grep -xE "$manifests" || true)
@@ -18,7 +19,6 @@ without_own_versions() {
             /^\[/ { own = /^\[(workspace\.)?package\]$/; locked = /^\[\[package\]\]$/ }
             locked && /^name = "keepwake(-[a-z]+)?"$/ { own = 1 }
             own && /^version = "[0-9.]+"( #.*)?$/ { next }
-            /^keepwake = \{ path = "crates\/keepwake", version = "=[0-9.]+" \}$/ { next }
             { print }'
     done <<<"$files"
 }
