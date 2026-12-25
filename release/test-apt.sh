@@ -103,6 +103,29 @@ for version in 1.10.0 1.2.0; do
     must repo two twice $version
     [ ! -e twice ] || fail "A second run for $version makes a new index."
 done
+# Files that the signed index does not name. If one is wrong, the run makes the site again and says why.
+# $1 is the file, $2 the command that changes it. The index of the version before must stay.
+index=dists/stable/main/binary-amd64
+current=$index/by-hash/SHA256/$(sha256sum <two/$index/Packages.gz | cut -d' ' -f1)
+repairs() {
+    rm -rf damaged && cp -R two damaged && (cd damaged && eval "$2")
+    must repo damaged repaired 1.10.0
+    [[ $(<log) == *"::warning::$(printf '%q' "$1") in the repository"* ]] || fail "No line in the log names $1."
+    [ -e repaired ] || fail "A changed $1 stays."
+    [ "$(candidate repaired key.asc)" = 1.10.0 ] || fail "The site is not valid after a change of $1."
+    [ "$(cd repaired && find . -type f | LC_ALL=C sort)" = "$(cd two && find . -type f | LC_ALL=C sort)" ] || fail "The site has other files after a change of $1."
+    must repo repaired again 1.10.0
+    [ ! -e again ] || fail "The site is not in order after a change of $1."
+}
+repairs dists/stable/Release 'sed -i "s/^Suite: .*/Suite: other/" dists/stable/Release'
+repairs dists/stable/Release.gpg 'cp ../one/dists/stable/Release.gpg dists/stable/'
+repairs "$current" "echo other >$current"
+repairs "$current" "rm $current"
+repairs dists/stable/InRelease 'echo text >>dists/stable/InRelease'
+repairs README.md 'echo "Take the key from here." >>README.md'
+repairs nixrajput.asc 'cp ../other.asc nixrajput.asc'
+repairs dists/stable/Release.gpg 'rm dists/stable/Release.gpg'
+repairs ./index.html 'ln -s README.md index.html'
 
 # Whoever can write to the repository must not get a signature for a file.
 cp -R two more && cp v1.10.0/keepwake_amd64.deb more/pool/keepwake_99.0.0_amd64.deb
