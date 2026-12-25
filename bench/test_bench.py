@@ -511,6 +511,27 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(install.programs(self.root), first)
         self.assertFalse(extra.exists())
 
+    def test_a_second_windows_install_starts_without_the_old_folders(self):
+        def windows_sh(*command, **kwargs):
+            """dotnet can refuse a tool that is there, and msiexec can keep a file of the same version."""
+            if command[0] == "dotnet":
+                (self.root / "wix").mkdir()
+            for name in install.expected():
+                path = install.paths(self.root)[name]
+                if name != "powertoys-awake" or (command[0] == "msiexec" and not path.exists()):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(name)
+            if "burn" in command:
+                (self.root / "burn").mkdir()
+                (self.root / "burn/awake.msi").write_text("")
+
+        with mock.patch.object(install, "OS", "windows"):
+            self.install(sh=windows_sh)
+            program = install.paths(self.root)["powertoys-awake"]
+            program.write_text("changed")
+            self.install(sh=windows_sh)
+            self.assertEqual(program.read_text(), "powertoys-awake")
+
     def test_an_older_python_is_refused(self):
         for version, refused in ((3, 13, 18), True), ((3, 14, 0), False):
             for program in ("install", "bench"):

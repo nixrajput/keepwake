@@ -113,6 +113,9 @@ def main(root):
         sh("glib-compile-schemas", root / "caffeine-ng/share/glib-2.0/schemas")
     else:
         setup = download(PINS["powertoys-awake"][f"{OS}-{ARCH}"], downloads)
+        for old in (root / "wix", root / "burn", root / "powertoys"):
+            if old.exists():
+                shutil.rmtree(old)
         sh("dotnet", "tool", "install", "wix", "--version", PINS["wix"]["version"], "--tool-path", root / "wix")
         burn = root / "burn"
         sh(root / "wix/wix.exe", "burn", "extract", setup, "-out", burn, "-oba", burn)
