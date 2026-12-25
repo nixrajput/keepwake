@@ -434,14 +434,14 @@ class MainTest(unittest.TestCase):
         for s in bench.STOP_SIGNALS:  # main installs its own handlers
             self.addCleanup(signal.signal, s, signal.getsignal(s))
 
-    def run_main(self, *extra, during=lambda: None):
+    def run_main(self, *extra, during=lambda: None, building=lambda: None, head=lambda: "abc"):
         out = self.root / f"out-{time.monotonic_ns()}"
         patched(self, bench, ROOT=self.root, load_per_cpu=lambda: 0.0, build_probe=lambda folder: ["probe"],
-                build=lambda: {"keepwake": self.binary}, refuse_running_session=lambda program: None,
+                build=lambda: building() or {"keepwake": self.binary}, refuse_running_session=lambda program: None,
                 refuse_running_tray=lambda: None)
         patched(self, bench.install, installed=lambda root: f"pins of {root}")
         patched(self, bench.Bench, cli=lambda _: during())
-        patched(self, gate, head=lambda: "abc")
+        patched(self, gate, head=head)
         argv = ["bench.py", "cli", "--tools", str(self.root), "--out", str(out), *extra]
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
@@ -465,6 +465,22 @@ class MainTest(unittest.TestCase):
     def test_uncommitted_source_is_recorded(self):
         (self.root / "crates/new.rs").write_text("")
         self.assertEqual(self.run_main()["dirty"], "1")
+
+    def test_sources_that_change_during_the_build_stop_the_run(self):
+        commits = ["abc"]
+        cases = {"another commit": lambda: commits.append("def"),
+                 "another file": lambda: (self.root / "crates/new.rs").write_text("")}
+        for name, change in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, "sources changed during the build"):
+                self.run_main(building=change, head=lambda: commits[-1])
+            self.assertEqual(list(self.root.glob("out-*")), [])
+
+    def test_the_recorded_commit_is_read_before_the_build(self):
+        order = []
+        commits = iter(["abc", "abc", "later"])
+        meta = self.run_main(building=lambda: order.append("build"),
+                             head=lambda: order.append("head") or next(commits))
+        self.assertEqual((order, meta["commit"]), (["head", "build", "head"], "abc"))
 
     def test_a_binary_that_changes_during_the_run_does_not_complete(self):
         self.assertNotIn("complete", self.run_main(during=lambda: self.binary.write_text("two")))

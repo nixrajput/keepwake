@@ -529,6 +529,13 @@ def build():
     return {name: found[name] for name in BINARIES}
 
 
+def source_state():
+    """The commit that is checked out, and the uncommitted changes of what a build reads."""
+    changed = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "Cargo.toml", "Cargo.lock",
+                              "crates", "bench"], capture_output=True, text=True, check=True).stdout
+    return gate.head(), changed
+
+
 def refuse_running_session(keepwake):
     """On Linux the temporary home does not hide the session of this user, and the runs stop sessions."""
     try:
@@ -837,6 +844,7 @@ def main():
     if subject and not Path(subject).is_file():
         parser.error(f"--{option} must name a built binary")
     pins = install.installed(args.tools)
+    commit, changed = source = source_state()
     if subject:
         binaries, built = {BINARIES[args.suite == "tray"]: Path(subject)}, "external"
     else:
@@ -847,16 +855,16 @@ def main():
     refuse_running_tray()
     if not subject:
         wait_for_quiet()
+        if source_state() != source:
+            sys.exit("error: the sources changed during the build. Run it again.")
     hashes = {name: sha256(path) for name, path in binaries.items()}
-    changed = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "Cargo.toml", "Cargo.lock",
-                              "crates", "bench"], capture_output=True, text=True, check=True).stdout
 
     now = datetime.datetime.now().astimezone()
     out = Out((args.out or HERE / "results" / f"{OS}-{args.suite}-{now:%Y%m%d-%H%M%S}").resolve())
     for key, value in (("os", OS), ("suite", args.suite), ("host", f"{platform.platform()} {platform.machine()}"),
                        ("started", f"{now:%Y-%m-%d %I:%M:%S %p %z}"), ("runs", args.runs),
                        ("idle_secs", args.idle_secs), ("pins", pins), ("build", built),
-                       ("commit", gate.head()), ("dirty", int(bool(changed))),
+                       ("commit", commit), ("dirty", int(bool(changed))),
                        ("keepwake_args", args.keepwake_args), ("cpus", os.cpu_count()),
                        *((f"sha256_{name}", digest) for name, digest in hashes.items())):
         out.meta(key, value)
