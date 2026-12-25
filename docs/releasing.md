@@ -58,12 +58,18 @@ Do the settings of GitHub in the browser. Each `gh` command in this list, also b
    - Turn off "Allow administrators to bypass configured protection rules".
 6. Store the private key in `release-signing`, as below.
 7. Make the three package tokens, as in [Tokens](#tokens). Store them in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
-8. Publish both packages to crates.io by hand once, during the first release. Wait until its job `release` has finished, and do this before you approve `crates`. Publish from the tag:
+8. Publish both packages to crates.io by hand once, during the first release. Wait until its job `release` has finished, and do this before you approve `crates`. Publish from the tag. Each `&&` stops the block if a command fails, so it cannot publish another commit:
 
    ```sh
-   git fetch --tags && git switch --detach vX.Y.Z
-   cargo login
+   git fetch --tags &&
+   git switch --detach vX.Y.Z &&
+   cargo login &&
    cargo publish --locked -p keepwake -p keepwake-tray
+   ```
+
+   Then log out, also if a command failed:
+
+   ```sh
    cargo logout
    ```
 
@@ -172,10 +178,10 @@ Paste the private key into a password manager and save it. Then clear the clipbo
 
 ### Store the private key
 
-Do this after the environment `release-signing` exists. Take the [full login](#the-full-login-for-a-short-time) first. Then copy the private key from the password manager. The first command must print nothing. It compares the key with the newest public key.
+Do this after the environment `release-signing` exists. Take the [full login](#the-full-login-for-a-short-time) first. Then copy the private key from the password manager. The first command compares the key with the newest public key. If it prints anything, the key is not stored.
 
 ```sh
-pbpaste | openssl pkey -pubout | diff - <(tail -n +4 "$(LC_ALL=C ls release/keys/*.pub.pem | tail -n 1)")
+pbpaste | openssl pkey -pubout | diff - <(tail -n +4 "$(LC_ALL=C ls release/keys/*.pub.pem | tail -n 1)") &&
 pbpaste | gh secret set KEEPWAKE_SIGNING_KEY --env release-signing --repo nixrajput/keepwake
 pbcopy </dev/null
 ```
@@ -218,8 +224,9 @@ Do this once a year, in month 10 or 11.
 4. Tag the merge commit and push the tag:
 
    ```sh
-   git switch main && git pull
-   git tag vX.Y.Z
+   git switch main &&
+   git pull &&
+   git tag vX.Y.Z &&
    git push origin vX.Y.Z
    ```
 
@@ -258,10 +265,10 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user. After that run, GitHub Pages can serve the old index for about 10 more minutes. It names files that are gone, so `apt-get update` or `apt-get install` can still fail. Users then wait and run `apt-get update` again. Do not bring old files back for this. The commands use your SSH key, so they work with each login of `gh`.
 
 ```sh
-git clone git@github.com:nixrajput/apt.git nixrajput-apt
-cd nixrajput-apt
-git rm -r --quiet --ignore-unmatch dists pool
-git commit -m "chore: start the repository again"
+git clone git@github.com:nixrajput/apt.git nixrajput-apt &&
+cd nixrajput-apt &&
+git rm -r --quiet --ignore-unmatch dists pool &&
+git commit -m "chore: start the repository again" &&
 git push
 ```
 
@@ -280,7 +287,7 @@ CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg
 3. Take the [full login](#the-full-login-for-a-short-time). Then copy the private key from the password manager again, store it and clear the clipboard. The first command must print "The key of the apt repository is valid."
 
    ```sh
-   APT_SIGNING_KEY="$(pbpaste)" bash release/check-apt-key.sh
+   APT_SIGNING_KEY="$(pbpaste)" bash release/check-apt-key.sh &&
    pbpaste | gh secret set APT_SIGNING_KEY --env release-packages --repo nixrajput/keepwake
    pbcopy </dev/null
    ```
