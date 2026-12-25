@@ -49,10 +49,11 @@ check true "a source file" main.rs 's/code/more/'
 check true "a new version of a dependency in Cargo.lock" Cargo.lock 's/0\.2\.191/0.2.192/'
 check true "both versions in Cargo.lock" Cargo.lock "$own;s/0\\.2\\.191/0.2.192/"
 check true "a new version of a dependency in its own section" Cargo.toml 's/6\.8\.0/6.9.0/'
+check true "only the package version" Cargo.toml '2s/0\.1\.0/0.2.0/'
 check true "only the pin of keepwake" Cargo.toml 's/"=0\.1\.0"/"=0.2.0"/'
 check true "a new source of keepwake" Cargo.toml 's/path = "crates/path = "other/'
 check true "a new version of a dependency in one line" crates/keepwake/Cargo.toml 's/"0\.2"/"0.3"/'
 check true "another value in dist.toml" dist.toml 's/MIT/ISC/'
 check true "a version in another section of dist.toml" dist.toml "6$own"
 [ "$(bash "$script" push main)" = code=true ] || { echo "FAILED: a push must always count as code." >&2 && exit 1; }
-echo "A document skips the heavy jobs. Code, a dependency and the pin of keepwake do not."
+echo "Only documents skip the heavy jobs."
