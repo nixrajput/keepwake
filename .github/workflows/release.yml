@@ -402,7 +402,10 @@ jobs:
         run: |
           notes=package-manifests/release-notes.md
           printf '\nSigned with the key [%s](https://github.com/%s/blob/%s/%s).\n' "$KEY" "$GH_REPO" "$TAG" "$KEY" >> "$notes"
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" files/*
+          # The README links to the latest release.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          latest=$(bash release/is-latest.sh "$TAG" <<< "$published")
+          gh release create "$TAG" --latest="$latest" --verify-tag --title "$TAG" --notes-file "$notes" files/*
 
   # Other tools share this tap. So the job adds its own file only and never forces a push. If the
   # push is refused, run the job again: it takes the new state of the tap.
@@ -510,11 +513,11 @@ jobs:
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: bash release/apt-repo.sh apt site files/keepwake_amd64.deb files/keepwake_arm64.deb
-      # A second run for the same tag also makes a commit, because the index has a new date.
       - name: Publish the repository
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          [ -e site ] || exit 0 # no package changed
           git -C apt config user.name "github-actions[bot]"
           git -C apt config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C apt --work-tree="$PWD/site" add --all
