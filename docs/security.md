@@ -110,7 +110,7 @@ The apt repository has its own OpenPGP key, because apt cannot check ML-DSA. apt
 | --- | --- |
 | Somebody changes a package or the index on the site or on the way | apt refuses it. |
 | Somebody serves an older index again | Nothing. The index has no end date, so a computer can miss an update. It gets only packages that keepwake released. |
-| Somebody steals only the token of the apt repository | The thief can delete the index or serve an older one, so updates stop. The thief cannot install a false package: apt refuses an index of another key, and the install commands take the key from the keepwake repo, which this token cannot change. The next release stops if the index or a package has no good signature. It does not notice an older complete state of the repository, because its signature is good. |
+| Somebody steals only the token of the apt repository, which all tools of nixrajput share | The thief can delete the index or serve an older one, so updates stop. The thief cannot install a false package: apt refuses an index of another key, and the install commands take the key from the keepwake repo, which this token cannot change. The next release stops if the index or a package has no good signature. It does not notice an older complete state of the repository, because its signature is good. |
 | Somebody can change the keepwake repo when you fetch the key | Nothing. The key comes from there, over HTTPS. |
 | Somebody can approve the release jobs, or steals the private key and can change the site | Nothing. The key is stored as a secret on GitHub. |
 
