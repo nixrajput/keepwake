@@ -305,6 +305,7 @@ impl App {
     pub fn fail(&mut self, error: Option<String>) {
         self.error = error;
         self.failed_at = self.reader.asked();
+        self.seen = None;
     }
 
     /// Changes one saved setting. It does nothing while a session runs.
@@ -648,6 +649,20 @@ pub mod tests {
         assert_eq!(app.view().menu, "The start failed.");
         // It drew an older message, not this one.
         app.heard(Report::Seen("An older error.".into()));
+        app.window_exited(true);
+        assert_eq!(app.view().menu, "The start failed.");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_failure_with_the_text_of_a_seen_one_stays_for_the_menu() {
+        if in_temp_home() {
+            return;
+        }
+        let mut app = quiet_app();
+        app.finish(Err("The start failed.".into()));
+        app.heard(Report::Seen("The start failed.".into()));
+        app.finish(Err("The start failed.".into()));
         app.window_exited(true);
         assert_eq!(app.view().menu, "The start failed.");
     }
