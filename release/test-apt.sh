@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Tests the apt repository with small packages, keys that exist only during this test, and the apt-get
+# of this computer in a temporary folder. Needs Debian or Ubuntu with apt-utils and gpg, and no root.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+fail() { echo "FAILED: $1" >&2 && exit 1; }
+
+# Makes the two packages of the version $1 in the folder v$1. $2 is a part of their content.
+sample() {
+    for arch in amd64 arm64; do
+        rm -rf root && mkdir -p root/DEBIAN root/usr/share/keepwake "v$1"
+        echo "${2:-$1}" >root/usr/share/keepwake/version
+        printf '%s\n' 'Package: keepwake' "Version: $1" "Architecture: $arch" 'Maintainer: Test <test@example.test>' \
+            'Description: sample' >root/DEBIAN/control
+        dpkg-deb --root-owner-group --build root "v$1/keepwake_$arch.deb" >/dev/null
+    done
+}
+# Makes the repository $2 from the repository $1 and the version $3.
+repo() { rm -rf "$2" && APT_KEY=$PWD/key.asc APT_SIGNING_KEY=$private bash "$here/apt-repo.sh" "$1" "$2" "v$3"/*.deb >log 2>&1; }
+must() { "$@" || { cat log >&2 && fail "$*"; }; }
+# $1 is a part of the message, the rest the command.
+must_not() {
+    local text=$1
+    shift
+    ! "$@" || fail "Passed by mistake: $*"
+    grep -qF -- "$text" log || { cat log >&2 && fail "No '$text' from: $*"; }
+}
+# Prints the version that a new computer with the key $2 gets from the repository $1.
+candidate() {
+    rm -rf client && mkdir -p client/state/lists/partial client/cache/archives/partial client/etc
+    touch client/status
+    echo "deb [arch=amd64 signed-by=$PWD/$2] file://$PWD/$1 stable main" >client/etc/sources.list
+    local options=(-o Dir::State="$PWD/client/state" -o Dir::State::status="$PWD/client/status" -o Dir::Cache="$PWD/client/cache"
+        -o Dir::Etc::sourcelist="$PWD/client/etc/sources.list" -o Dir::Etc::sourceparts=- -o APT::Architecture=amd64
+        -o APT::Architectures::=amd64 -o APT::Sandbox::User="$(id -un)" -o APT::Update::Error-Mode=any)
+    apt-get "${options[@]}" update >log 2>&1 || return 1
+    apt-cache "${options[@]}" policy keepwake | sed -n 's/^ *Candidate: //p'
+}
+check_key() { APT_KEY=$PWD/key.asc bash "$here/check-apt-key.sh" >log 2>&1; }
+
+private=$(APT_KEY=$PWD/key.asc bash "$here/new-apt-key.sh" 2>/dev/null)
+must check_key
+APT_SIGNING_KEY=$private must check_key
+now=$(date +%s)
+NOW=$((now + 540 * 86400)) must check_key
+! grep -q warning log || fail "The warning comes too early."
+NOW=$((now + 560 * 86400)) must check_key
+grep -q '::warning::' log || fail "No warning before the key ends."
+NOW=$((now + 740 * 86400)) must_not "not valid today" check_key
+NOW=$((now - 86400)) must_not "not valid today" check_key
+APT_SIGNING_KEY="" must_not "holds no private key" check_key
+other=$(APT_KEY=$PWD/other.asc bash "$here/new-apt-key.sh" 2>/dev/null)
+APT_SIGNING_KEY=$other must_not "does not belong" check_key
+! APT_KEY=$PWD/other.asc bash "$here/new-apt-key.sh" >log 2>&1 || fail "A key was replaced without --replace."
+
+mkdir empty
+sample 1.2.0
+must repo empty one 1.2.0
+[ "$(candidate one key.asc)" = 1.2.0 ] || fail "apt does not offer 1.2.0."
+! candidate one other.asc >/dev/null || fail "apt accepts the wrong key."
+cp -R one changed
+sed -i 's/^Version: 1.2.0/Version: 9.9.9/' changed/dists/stable/main/binary-amd64/Packages
+gzip -9nkf changed/dists/stable/main/binary-amd64/Packages
+for file in changed/dists/stable/main/binary-amd64/by-hash/SHA256/*; do cp changed/dists/stable/main/binary-amd64/Packages "$file"; done
+! candidate changed key.asc >/dev/null || fail "apt accepts a changed index."
+
+# The next version keeps the first one, and the same job can run twice.
+sample 1.10.0
+must repo one two 1.10.0
+[ "$(candidate two key.asc)" = 1.10.0 ] || fail "apt does not offer 1.10.0."
+[ "$(find two/pool -name '*.deb' | wc -l)" -eq 4 ] || fail "An old version is missing."
+hash=$(sha256sum <one/dists/stable/main/binary-amd64/Packages | cut -d' ' -f1)
+[ -e "two/dists/stable/main/binary-amd64/by-hash/SHA256/$hash" ] || fail "The index of the last version is missing."
+must repo two twice 1.10.0
+diff -r two/pool twice/pool || fail "A second run changes the packages."
+
+# Whoever can write to the repository must not get a signature for a file.
+cp -R two more && cp v1.10.0/keepwake_amd64.deb more/pool/keepwake_99.0.0_amd64.deb
+must_not "does not name" repo more refused 1.10.0
+cp -R two swapped && cp v1.10.0/keepwake_amd64.deb swapped/pool/keepwake_1.2.0_amd64.deb
+must_not "An old package was changed" repo swapped refused 1.10.0
+must_not "An old index file was changed" repo changed refused 1.10.0
+sample 1.10.0 different
+must_not "A version never changes" repo two refused 1.10.0
+
+# Only the 5 newest versions stay, by number and not by text.
+last=two
+for version in 1.10.1 1.11.0 2.0.0 2.0.1; do
+    sample $version
+    must repo $last "to-$version" $version
+    last=to-$version
+done
+[ "$(cd $last/pool && echo *_amd64.deb)" = "keepwake_1.10.0_amd64.deb keepwake_1.10.1_amd64.deb keepwake_1.11.0_amd64.deb keepwake_2.0.0_amd64.deb keepwake_2.0.1_amd64.deb" ] ||
+    fail "The repository keeps $(ls $last/pool)"
+[ "$(candidate $last key.asc)" = 2.0.1 ] || fail "apt does not offer 2.0.1."
+[ "$(find $last/dists -path '*binary-amd64/by-hash/*' -type f | wc -l)" -eq 4 ] || fail "Old index files stay."
+
+# After a change of the key, the repository starts again with the new version.
+cp other.asc key.asc
+must_not "No secret key" repo $last refused 2.0.1
+private=$other
+must repo $last fresh 2.0.1
+grep -q '::warning::' log || fail "No warning about the older versions."
+[ "$(cd fresh/pool && echo *)" = "keepwake_2.0.1_amd64.deb keepwake_2.0.1_arm64.deb" ] || fail "A package without a signed index was kept."
+[ "$(candidate fresh other.asc)" = 2.0.1 ] || fail "apt refuses the new key."
+echo "apt takes the signed repository only, and a changed file, index or key is refused."

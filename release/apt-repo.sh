@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Makes the apt repository in the new folder $2: the packages $3..., and the older packages of the
+# repository in the folder $1. Signs the index with $APT_SIGNING_KEY.
+# Needs apt-ftparchive, dpkg-deb, gpg and gpgv. $APT_KEY is the public key, for the tests.
+set -euo pipefail
+old=$1
+new=$2
+shift 2
+key=$(realpath "${APT_KEY:-$(dirname "$0")/apt-key.asc}")
+# The limit of the size: the newest versions that stay in the repository.
+KEEP_VERSIONS=5
+: "${APT_SIGNING_KEY:?The private key is missing.}"
+fail() { echo "::error::$1" >&2 && exit 1; }
+
+GNUPGHOME=$(mktemp -d)
+export GNUPGHOME
+trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+gpg --batch --dearmor <"$key" >"$GNUPGHOME/public.gpg"
+verify() { gpgv --quiet --keyring "$GNUPGHOME/public.gpg" "$@"; }
+
+mkdir "$new"
+mkdir "$new/pool"
+for arch in amd64 arm64; do
+    mkdir -p "$new/dists/stable/main/binary-$arch/by-hash/SHA256"
+done
+
+# The repository is a place where another person could add a file, and the new index would sign it.
+# So an old package is taken only if the old index has a good signature and names the package.
+if [ ! -e "$old/dists/stable/InRelease" ]; then
+    echo "$old has no index yet. The new repository starts with this version."
+elif ! release=$(verify --output - "$old/dists/stable/InRelease" 2>/dev/null); then
+    echo "::warning::$key did not sign the old index. The older versions are left out. This is right only after a change of the key." >&2
+else
+    awk '/^[^ ]/ { on = /^SHA256:/; next } on { print $1 "  " $3 }' <<<"$release" >"$GNUPGHOME/indexes"
+    [ -s "$GNUPGHOME/indexes" ] || fail "The old index names no files."
+    (cd "$old/dists/stable" && sha256sum --check --strict --quiet "$GNUPGHOME/indexes") || fail "An old index file was changed."
+    while read -r hash name; do
+        # A user can still have the InRelease of the last version, for as long as GitHub Pages caches it.
+        case $name in */Packages*) cp "$old/dists/stable/$name" "$new/dists/stable/$(dirname "$name")/by-hash/SHA256/$hash" ;; esac
+    done <"$GNUPGHOME/indexes"
+    awk '/^Filename: / { file = $2 } /^SHA256: / { hash = $2 } /^$/ { print hash "  " file }' \
+        "$old"/dists/stable/main/binary-{amd64,arm64}/Packages >"$GNUPGHOME/packages"
+    (cd "$old" && sha256sum --check --strict --quiet "$GNUPGHOME/packages") || fail "An old package was changed."
+    listed=$(sed 's/^[^ ]*  //' "$GNUPGHOME/packages" | LC_ALL=C sort)
+    found=$(cd "$old" && find pool ! -type d | LC_ALL=C sort)
+    [ "$found" = "$listed" ] || fail "The folder pool holds a file that the signed index does not name."
+    cp "$old"/pool/*.deb "$new/pool/"
+fi
+
+for package in "$@"; do
+    # shellcheck disable=SC2016 # dpkg-deb reads the names of the fields.
+    name=$(dpkg-deb --show --showformat='${Package}_${Version}_${Architecture}' "$package")
+    [[ $name =~ ^keepwake_[0-9]+\.[0-9]+\.[0-9]+_(amd64|arm64)$ ]] || fail "$package is the package '$name'."
+    target=$new/pool/$name.deb
+    if [ -e "$target" ] && ! cmp -s "$package" "$target"; then
+        fail "The repository has another file for $name. A version never changes."
+    fi
+    cp "$package" "$target"
+done
+versions=$(cd "$new/pool" && printf '%s\n' *.deb | cut -d_ -f2 | sort -Vu)
+while read -r version; do
+    rm "$new"/pool/keepwake_"$version"_*.deb
+done < <(head -n "-$KEEP_VERSIONS" <<<"$versions")
+
+cd "$new"
+# Only SHA-256, because apt looks for a file by its strongest hash and the old files above have that one.
+hashes=(-o APT::FTPArchive::MD5=false -o APT::FTPArchive::SHA1=false -o APT::FTPArchive::SHA512=false)
+for arch in amd64 arm64; do
+    index=dists/stable/main/binary-$arch/Packages
+    apt-ftparchive "${hashes[@]}" --arch "$arch" packages pool >"$index"
+    [ -s "$index" ] || fail "The repository has no package for $arch."
+    gzip -9nk "$index"
+done
+# DoByHash also stores each index file under its hash. So an old InRelease in a cache never meets
+# a new Packages file, which apt reports as "Hash Sum mismatch".
+release=$(apt-ftparchive "${hashes[@]}" -o APT::FTPArchive::DoByHash=true \
+    -o APT::FTPArchive::Release::Origin=keepwake -o APT::FTPArchive::Release::Label=keepwake \
+    -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
+    -o APT::FTPArchive::Release::Components=main -o "APT::FTPArchive::Release::Architectures=amd64 arm64" \
+    release dists/stable)
+cd dists/stable
+printf '%s\n' "$release" >Release
+
+gpg --batch --quiet --import <<<"$APT_SIGNING_KEY"
+fingerprint=$(gpg --batch --with-colons --show-keys "$key" | awk -F: '$1 == "fpr" { print $10; exit }')
+# Fails if the private key does not belong to the public key.
+gpg --batch --quiet --local-user "$fingerprint" --digest-algo SHA512 --output InRelease --clearsign Release
+gpg --batch --quiet --local-user "$fingerprint" --digest-algo SHA512 --output Release.gpg --armor --detach-sign Release
+verify InRelease
+verify Release.gpg Release
+
+cd ../..
+cp "$key" keepwake.asc
+touch .nojekyll # GitHub Pages then serves the files as they are
+cat >README.md <<'END'
+# apt repository of keepwake
+
+The release workflow of [keepwake](https://github.com/nixrajput/keepwake) makes every file here. Do not change them by hand: the next release would stop.
+[How to install keepwake](https://github.com/nixrajput/keepwake#install)
+END

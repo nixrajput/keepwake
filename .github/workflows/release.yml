@@ -53,6 +53,10 @@ jobs:
         env:
           REHEARSAL: ${{ github.event_name != 'push' }}
         run: bash release/pick-key.sh "$KEYS" "$(date -u +%F)" || [ "$REHEARSAL" = true ]
+      - name: Check the key of the apt repository
+        env:
+          REHEARSAL: ${{ github.event_name != 'push' }}
+        run: bash release/check-apt-key.sh || [ "$REHEARSAL" = true ]
 
   # Before anything is published, so that an expired token cannot leave half a release.
   tokens:
@@ -75,6 +79,14 @@ jobs:
         env:
           TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
         run: bash release/check-token.sh nixrajput/scoop-keepwake
+      - name: Check the token of the apt repository
+        env:
+          TOKEN: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+        run: bash release/check-token.sh nixrajput/apt-keepwake
+      - name: Check the private key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash release/check-apt-key.sh
 
   test:
     needs: verify
@@ -461,6 +473,52 @@ jobs:
           git add bucket/keepwake.json
           git commit -m "chore: update keepwake to $TAG"
           git push
+
+  # docs/releasing.md, "The apt repository", says what happens if this job fails or runs again.
+  apt:
+    needs: [verify, sign, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nixrajput/apt-keepwake
+          ref: main
+          token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+          persist-credentials: true # the push below needs it
+          path: apt
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.sign.outputs.id }}
+          digest: ${{ needs.sign.outputs.digest }}
+          path: files
+      - name: Install the tools of Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils gpg gpg-agent gpgv
+      - name: Make and sign the repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash release/apt-repo.sh apt site files/keepwake_amd64.deb files/keepwake_arm64.deb
+      # The branch always has one commit, so that git does not keep every old package. The lease
+      # stops the push if somebody changed the branch after the checkout.
+      - name: Publish the repository
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          before=$(git -C apt rev-parse HEAD)
+          git -C apt config user.name "github-actions[bot]"
+          git -C apt config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C apt --work-tree="$PWD/site" add --all
+          tree=$(git -C apt write-tree)
+          commit=$(git -C apt commit-tree "$tree" -m "chore: update keepwake to $TAG")
+          git -C apt push --force-with-lease="main:$before" origin "$commit:refs/heads/main"
 
   # Trusted publishing: crates.io gives this job a token that lasts minutes. No secret is stored.
   crates:
