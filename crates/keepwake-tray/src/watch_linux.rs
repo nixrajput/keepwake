@@ -48,14 +48,14 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-pub fn wait(watched: &Watched, ready: impl FnOnce()) -> io::Result<()> {
+pub fn wait(watched: &Watched, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     // SAFETY: inotify_init1 takes only flags, and `own` checks the result.
     let changes = own(unsafe { inotify_init1(CLOEXEC) })?;
     for path in &watched.paths {
         nearest(path, |path| add(&changes, path))?;
     }
     let resume = resume()?;
-    ready();
+    ready()?;
     let mut any = [&changes, &resume].map(|file| PollFd {
         fd: file.as_raw_fd(),
         events: POLLIN,

@@ -74,7 +74,7 @@ cargo check --target x86_64-unknown-linux-gnu
 cargo check --target x86_64-pc-windows-msvc
 ```
 
-A pull request that changes only documents and version numbers skips the three test systems and the Linux job. `build` still reports.
+A pull request that changes only documents skips the three test systems and the Linux job. `build` still reports.
 
 ## Workflow
 
