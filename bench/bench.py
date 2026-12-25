@@ -66,7 +66,8 @@ NEED = {"macos": {"keepwake": SYSTEM_SLEEP},
         "windows": {"keepwake": 0}}
 REAL_SETTINGS = {
     "keepingyouawake": "KeepingYouAwake reads your real macOS preferences, not the temporary home folder.",
-    "powertoys-awake": "PowerToys Awake may read your real PowerToys settings, not the temporary folder.",
+    "powertoys-awake": "In a tray run, PowerToys Awake reads your real PowerToys settings, and creates them if "
+                       "there are none.",
 }
 
 
@@ -525,7 +526,7 @@ def refuse_running_tray(parent=STATE_PARENT):
 
 class Bench:
     def __init__(self, args, out, home):
-        self.args, self.out, self.home = args, out, home
+        self.args, self.out = args, out
         self.env = isolated_env(home)
         self.probe_cmd = build_probe(out.folder)
 
@@ -774,11 +775,7 @@ class Bench:
             rival_env["PYTHONPATH"] = os.pathsep.join(site)
             rival_env["GSETTINGS_SCHEMA_DIR"] = str(prefix / "share/glib-2.0/schemas")
         elif OS == "windows":
-            # Without arguments Awake keeps the PC awake, so give it a passive (mode 0) config.
-            config = self.home / "AppData/Local/Microsoft/PowerToys/Awake/settings.json"
-            config.parent.mkdir(parents=True, exist_ok=True)
-            config.write_text(json.dumps({"properties": {"keepDisplayOn": False, "mode": 0},
-                                          "name": "Awake", "version": "1.0"}))
+            # Without arguments Awake keeps the PC awake. The settings of the user are passive by default.
             rival_cmd.append("--use-pt-config")
         tools = {"keepwake-tray": {"cmd": [str(binary)], "env": self.env},
                  rival: {"cmd": rival_cmd, "env": rival_env}}

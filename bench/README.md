@@ -50,10 +50,10 @@ keepwake must have no more idle wakeups and no more context switches than the OS
 
 ## Third-party apps that read your real settings
 
-`bench.py` gives each tool a temporary home folder. Two apps may not follow it, and `bench.py` warns before it starts them:
+`bench.py` gives each tool a temporary home folder. Two apps do not follow it, and `bench.py` warns before it starts them:
 
 - KeepingYouAwake reads your real macOS preferences.
-- PowerToys Awake may read your real PowerToys settings on Windows.
+- PowerToys Awake reads your real PowerToys settings in a `tray` run, and creates them if there are none. Before the run, set Awake to "Keep using the selected power plan". In any other mode it holds a block, and the run gives no result for it.
 
 ## Limits
 

@@ -205,7 +205,7 @@ def stand_in_bench(test, **args):
     test.addCleanup(tmp.cleanup)
     b = bench.Bench.__new__(bench.Bench)
     b.args = SimpleNamespace(**{"runs": 1, "kill_runs": 1, "mem_runs": 1, "idle_secs": 0, "idle_windows": 3, **args})
-    b.env, b.home, b.probe_cmd = dict(os.environ), Path(tmp.name), ["probe"]
+    b.env, b.probe_cmd = dict(os.environ), ["probe"]
     b.out = bench.Out(Path(tmp.name) / "results")
     test.addCleanup(b.out.file.close)
     test.rows = lambda: [line.split("\t") for line in (b.out.folder / "samples.tsv").read_text().splitlines()]
