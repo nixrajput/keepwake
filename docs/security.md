@@ -100,7 +100,7 @@ The apt repository has its own OpenPGP key, because apt cannot check ML-DSA. apt
 | --- | --- |
 | Somebody changes a package or the index on the site or on the way | apt refuses it. |
 | Somebody serves an older index again | Nothing. The index has no end date, so a computer can miss an update. It gets only packages that keepwake released. |
-| The site is false when you fetch the key for the first time | Nothing. The key comes from the same site, over HTTPS. Compare it with [release/apt-key.asc](../release/apt-key.asc). |
+| The site is false when you fetch the key for the first time | Nothing. The key comes from the same site, over HTTPS. Compare it with `release/apt-key.asc` in the repo. |
 | Somebody can approve the release jobs, or steals the private key and can change the site | Nothing. The key is stored as a secret on GitHub. |
 
 A package runs its installation as root. The keepwake package has no installation scripts, and `release/test-deb.sh` checks this.

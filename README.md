@@ -134,14 +134,16 @@ scoop bucket add keepwake https://github.com/nixrajput/scoop-keepwake
 scoop install keepwake
 ```
 
-**Without a package manager**, a script puts both programs in `~/.local/bin`:
+**Without a package manager**, a script puts both programs in `~/.local/bin`. On macOS and Linux:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nixrajput/keepwake/releases/latest/download/keepwake-installer.sh | sh    # macOS and Linux
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nixrajput/keepwake/releases/latest/download/keepwake-installer.sh | sh
 ```
 
+On Windows, in PowerShell:
+
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/nixrajput/keepwake/releases/latest/download/keepwake-installer.ps1 | iex"    # Windows
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/nixrajput/keepwake/releases/latest/download/keepwake-installer.ps1 | iex"
 ```
 
 **With Rust 1.100 or newer**, on every system. Cargo builds both programs, so it also needs the linker from the [prerequisites](#prerequisites):
