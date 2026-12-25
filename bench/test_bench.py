@@ -293,6 +293,45 @@ class BlockCheckTest(unittest.TestCase):
         self.assertEqual(self.recorded("idle_csw"), ["keepwake"] * 3)
         self.assertEqual(self.failed("keepwake"), {"idle_wakeups", "idle_csw"})
 
+    def test_a_counter_read_that_fails_is_an_error_of_every_tool_in_the_window(self):
+        self.holds()
+        windows = []
+
+        def window(secs, pids):
+            windows.append(pids)
+            if len(windows) == 2:
+                raise FileNotFoundError("the tool is gone")
+            return nothing_counted(secs, pids)
+
+        patched(self, bench, idle_window=window)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.bench.idle(self.tools, "", idle_tray=False)
+        for metric in ("idle_wakeups", "idle_csw"):
+            self.assertEqual(self.recorded(metric), ["keepwake", "other"])
+        for name in self.tools:
+            self.assertEqual(self.failed(name), {"idle_wakeups", "idle_csw"})
+        self.assertEqual(len(windows), 2)
+
+    def test_a_load_reading_that_fails_in_the_idle_window_stops_the_run(self):
+        self.holds()
+        calls = []
+
+        def load():
+            calls.append(None)
+            if len(calls) == 2:  # the first periodic reading
+                raise OSError("no load")
+            return 0.1
+
+        def window(secs, pids):
+            end = time.monotonic() + 5
+            while len(calls) < 2 and time.monotonic() < end:
+                time.sleep(0.01)
+            return nothing_counted(secs, pids)
+
+        patched(self, bench, LOAD_SAMPLE_S=0.01, load_per_cpu=load, idle_window=window)
+        with self.assertRaisesRegex(OSError, "no load"):
+            self.bench.idle(self.tools, "", idle_tray=False)
+
     def test_a_tool_that_ends_before_the_idle_window_has_no_idle_numbers(self):
         self.holds()
         tools = {**self.tools, "other": {**self.tools["other"], "cmd": ["/usr/bin/true"]}}

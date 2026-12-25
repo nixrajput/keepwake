@@ -81,6 +81,10 @@ class Failed(Exception):
     pass
 
 
+# What a failed measurement can raise. It becomes an error row, not the end of the run.
+MEASURE_ERRORS = (Failed, OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError)
+
+
 class Out:
     def __init__(self, folder):
         folder.mkdir(parents=True)
@@ -573,7 +577,7 @@ class Bench:
         try:
             action()
             return True
-        except (Failed, OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError) as why:
+        except MEASURE_ERRORS as why:
             self.out.error(tool, metric, f"{type(why).__name__}: {why}")
             return False
 
@@ -625,7 +629,12 @@ class Bench:
             # The gate has no line for the idle counts of a tray, so one window is enough there.
             for _ in range(1 if idle_tray else self.args.idle_windows):
                 with load_record(self.out, "idle"):
-                    before, after, energy = idle_window(self.args.idle_secs, [p for t in trees.values() for p in t])
+                    try:
+                        before, after, energy = idle_window(self.args.idle_secs, [p for t in trees.values() for p in t])
+                    except MEASURE_ERRORS as why:
+                        for name in trees:
+                            self.out.error(name, metric, f"{type(why).__name__}: {why}")
+                        break
 
                 def recorded(name, pids):
                     def record():
