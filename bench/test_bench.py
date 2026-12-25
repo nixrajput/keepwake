@@ -471,6 +471,37 @@ class InstallTest(unittest.TestCase):
             self.install(download=install.download)
         self.assertIn("not a finished install", self.refusal())
 
+    def test_a_second_install_replaces_every_program(self):
+        def lazy_sh(*command, **kwargs):
+            """cargo and pip keep a program that they already installed, unless a flag forces them."""
+            for step, name, forced in (("cargo", "keepawake-rs", "--force" in command),
+                                       ("pip", "wakepy", "--force-reinstall" in command),
+                                       ("ditto", "keepingyouawake", True), ("meson", "caffeine-ng", True)):
+                path = install.paths(self.root)[name]
+                if step in command and (forced or not path.exists()):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(name)
+
+        self.install(sh=lazy_sh)
+        first = install.programs(self.root)
+        extra = self.root / "KeepingYouAwake.app/Contents/extra"
+        for name in install.expected():
+            install.paths(self.root)[name].write_text("changed")
+        if install.OS == "macos":
+            extra.write_text("left by an update")
+        self.install(sh=lazy_sh)
+        self.assertEqual(install.programs(self.root), first)
+        self.assertFalse(extra.exists())
+
+    def test_an_older_python_is_refused(self):
+        for version, refused in ((3, 11, 3), True), ((3, 11, 4), False):
+            for program in ("install", "bench"):
+                with self.subTest(program, version=version):
+                    code = f"import sys; sys.path[0] = {str(HERE)!r}; sys.version_info = {version}; import {program}"
+                    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+                    self.assertEqual("needs Python 3.11.4 or later" in done.stderr, refused, done.stderr)
+                    self.assertEqual(done.returncode, int(refused))
+
     def test_a_run_does_not_start_without_an_install(self):
         self.root.mkdir()
         built = mock.Mock(side_effect=AssertionError("the run started"))

@@ -22,6 +22,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+if sys.version_info < (3, 11, 4):  # the first 3.11 with the `filter` of tarfile
+    sys.exit(f"bench: needs Python 3.11.4 or later, this is {platform.python_version()}.")
+
 PINS = json.loads((Path(__file__).parent / "versions.json").read_text())
 OS = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[platform.system()]
 ARCH = {"arm64": "arm64", "aarch64": "arm64", "ARM64": "arm64", "x86_64": "x86_64", "AMD64": "x86_64"}[platform.machine()]
@@ -75,7 +78,8 @@ def main(root):
         folder.mkdir(parents=True, exist_ok=True)
     (root / MANIFEST).unlink(missing_ok=True)
 
-    sh("cargo", "install", "keepawake", "--version", PINS["keepawake-rs"]["version"], "--locked",
+    # Each step replaces what an earlier install left, because the manifest vouches for all of it.
+    sh("cargo", "install", "keepawake", "--version", PINS["keepawake-rs"]["version"], "--locked", "--force",
        "--features", "bin", "--root", root / "cargo", env={**os.environ, "CARGO_TARGET_DIR": str(root / "cargo-target")})
 
     archive = download(PINS["keepalive"][f"{OS}-{ARCH}"], downloads)
@@ -91,9 +95,12 @@ def main(root):
     wheels = ["wakepy"] + (["jeepney"] if OS == "linux" else [])
     requirements = root / "requirements.txt"
     requirements.write_text("".join(f"{n}=={PINS[n]['version']} --hash=sha256:{PINS[n]['sha256']}\n" for n in wheels))
-    sh(tools["wakepy-python"], "-m", "pip", "install", "--quiet", "--require-hashes", "--no-deps", "-r", requirements)
+    sh(tools["wakepy-python"], "-m", "pip", "install", "--quiet", "--force-reinstall", "--require-hashes", "--no-deps",
+       "-r", requirements)
 
     if OS == "macos":
+        if (app := root / "KeepingYouAwake.app").exists():
+            shutil.rmtree(app)
         # ditto keeps the executable bits and signatures that zipfile drops.
         sh("ditto", "-x", "-k", download(PINS["keepingyouawake"], downloads), root)
     elif OS == "linux":
