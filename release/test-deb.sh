@@ -21,7 +21,7 @@ must_not() {
 
 mkdir sample
 echo 'int main(void) { return 0; }' >main.c
-cc -o sample/keepwake main.c
+cc -o sample/keepwake main.c -Wl,--no-as-needed -lgcc_s
 cp sample/keepwake sample/keepwake-tray
 for name in keepwake.desktop keepwake.png LICENSE README.md THIRD-PARTY-LICENSES.txt RUST-LIBRARY-LICENSES.html; do
     echo "$name" >"sample/$name"
@@ -45,7 +45,11 @@ for pair in x86_64:amd64 aarch64:arm64; do
     package=out/keepwake_${pair#*:}.deb
     fields=$(dpkg-deb --field "$package" Package Version Architecture | tr '\n' ' ')
     [ "$fields" = "Package: keepwake Version: 1.2.3 Architecture: ${pair#*:} " ] || fail "The fields are $fields"
-    [[ $(dpkg-deb --field "$package" Depends) =~ ^libc6\ \(\>=\ 2\.[0-9]+(\.[0-9]+)?\) ]] || fail "The package names no glibc."
+    depends=$(dpkg-deb --field "$package" Depends | sed -E 's/^libc6 \(>= 2(\.[0-9]+)+\)/GLIBC/')
+    [ "$depends" = "GLIBC, libgcc-s1, default-logind | logind" ] || fail "The package depends on $depends"
+    recommends=$(dpkg-deb --field "$package" Recommends)
+    [ "$recommends" = "libvulkan1, mesa-vulkan-drivers, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libegl1, libwayland-egl1" ] ||
+        fail "The package recommends $recommends"
     list=$(dpkg-deb --contents "$package")
     [ "$(awk '!/^d/ { print $1 " " $6 }' <<<"$list" | LC_ALL=C sort)" = "$expected" ] || fail "The package holds $list"
     ! awk '$2 != "root/root" || (/^d/ && $1 != "drwxr-xr-x")' <<<"$list" | grep . || fail "The lines above have a wrong owner or mode."
