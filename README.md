@@ -333,7 +333,7 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 - macOS and Windows have a lid setting for the whole computer. keepwake changes it and puts the old value back when the session ends, also after `kill -9`. Only one `--lid` session can run on such a computer, for all users together.
 - If keepwake cannot put the old value back, for example because the disk is full, it keeps trying. `stop` then returns an error, and `status` warns.
 - On Windows, keepwake stops trying if a group policy forbids the change. The lid setting can then stay changed. Check the lid action in the Windows power options, and ask an administrator to change it back.
-- **After a power cut or a crash of the system, the lid setting stays changed.** Run `keepwake stop` to restore it. `start` and `status` warn about it, and so does a session in the foreground when it ends.
+- **After a power cut or a crash of the system, the lid setting stays changed.** Run `keepwake stop` to restore it. `start` and `status` warn about it, and so does a session in the foreground when it ends. On Windows, a power cut right after a session ended can leave the lid action "Do nothing" without a saved value. keepwake does not see that. Then select the lid action in the Windows power options.
 
 | System | Heat stop |
 | --- | --- |

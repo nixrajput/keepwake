@@ -13,7 +13,8 @@ type Handle = *mut c_void;
 const SM_CXICON: i32 = 11;
 const SM_CXSMICON: i32 = 49;
 const IMAGE_ICON: u32 = 1;
-const LR_SHARED: u32 = 0x8000;
+/// With `LR_SHARED`, Windows returns the first size that was loaded, whatever size a call asks for.
+const NOT_SHARED: u32 = 0;
 const WM_SETICON: u32 = 0x80;
 const ICON_SMALL: usize = 0;
 const ICON_BIG: usize = 1;
@@ -149,28 +150,90 @@ pub fn set_window_icon(window: &impl HasWindowHandle) {
         return;
     };
     for (kind, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
-        // SAFETY: the window is live. A small number as the name means a resource number, and
-        // Windows owns a shared icon, so nothing frees it.
-        unsafe {
-            let size = GetSystemMetrics(metric);
-            let icon = LoadImageW(
-                GetModuleHandleW(ptr::null()),
-                ptr::without_provenance(APP_ICON),
-                IMAGE_ICON,
-                size,
-                size,
-                LR_SHARED,
-            );
-            if !icon.is_null() {
-                SendMessageW(window.hwnd.get() as Handle, WM_SETICON, kind, icon as isize);
-            }
+        let icon = load_icon(metric);
+        if !icon.is_null() {
+            // SAFETY: the window is live, and the icon lives as long as the process.
+            unsafe { SendMessageW(window.hwnd.get() as Handle, WM_SETICON, kind, icon as isize) };
         }
+    }
+}
+
+/// Loads the app icon at the size of this metric. Nothing frees it, so call it once for each metric.
+fn load_icon(metric: i32) -> Handle {
+    // SAFETY: a small number as the name means a resource number.
+    unsafe {
+        let size = GetSystemMetrics(metric);
+        LoadImageW(
+            GetModuleHandleW(ptr::null()),
+            ptr::without_provenance(APP_ICON),
+            IMAGE_ICON,
+            size,
+            size,
+            NOT_SHARED,
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ICONINFO`.
+    #[repr(C)]
+    struct IconInfo {
+        is_icon: i32,
+        hot_spot: [u32; 2],
+        mask: Handle,
+        colour: Handle,
+    }
+
+    /// `BITMAP`.
+    #[repr(C)]
+    struct Bitmap {
+        kind: i32,
+        width: i32,
+        height: i32,
+        row_bytes: i32,
+        planes: u16,
+        pixel_bits: u16,
+        bits: Handle,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetIconInfo(icon: Handle, info: *mut IconInfo) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn GetObjectW(object: Handle, size: i32, data: *mut Bitmap) -> i32;
+    }
+
+    fn size_of_picture(icon: Handle) -> (i32, i32) {
+        // SAFETY: both structs are plain data, so all zeroes is a valid value, and each call gets one of
+        // the right size. The bitmaps go with the test process.
+        unsafe {
+            let (mut info, mut bitmap): (IconInfo, Bitmap) = mem::zeroed();
+            assert_ne!(GetIconInfo(icon, &mut info), 0);
+            let size = mem::size_of::<Bitmap>() as i32;
+            assert_eq!(GetObjectW(info.colour, size, &mut bitmap), size);
+            (bitmap.width, bitmap.height)
+        }
+    }
+
+    #[test]
+    fn each_window_icon_has_a_picture_of_its_own_size() {
+        // In the order of `set_window_icon`: the small icon must not decide the size of the large one.
+        let icons = [SM_CXSMICON, SM_CXICON].map(|metric| (metric, load_icon(metric)));
+        let sizes = icons.map(|(metric, icon)| {
+            assert!(!icon.is_null(), "no icon in the program");
+            // SAFETY: it takes a number and reads a setting.
+            let wanted = unsafe { GetSystemMetrics(metric) };
+            assert_eq!(size_of_picture(icon), (wanted, wanted));
+            wanted
+        });
+        assert!(sizes[0] < sizes[1], "{sizes:?}");
+    }
 
     #[test]
     fn only_the_message_about_colours_counts() {
