@@ -56,7 +56,7 @@ ML-DSA-65 is a signature standard (FIPS 204) that is designed to resist quantum 
 
 The installer scripts also compare a SHA-256 checksum. The PowerShell script always does it. The shell script skips it with a message if the system has no `sha256sum` command. That checksum comes from the same place as the script, so it finds a damaged download, not a false one.
 
-`cargo binstall` checks no signature and no checksum of the release archives.
+By default, `cargo binstall` checks no signature and no checksum of the release archives.
 
 If you install a downloaded `.deb` file, `apt-get` checks no signature. Check the file first, as below. If you use the apt repository, apt checks [another signature](#with-apt).
 
@@ -66,15 +66,22 @@ You need OpenSSL 3.5 or newer. **The `openssl` of macOS cannot do this.** It is 
 
 1. Download the file that you want, `SHA512SUMS` and `SHA512SUMS.sig` from the release page.
 2. Get the public key from the repo, not from the release page. The release notes name its file in `release/keys/`. Below, it is `KEY.pub.pem`. If the file `release/keys/leaked` names the key, do not trust the release.
-3. Check the signature. It must print "Signature Verified Successfully".
+3. If you saved a copy of this key earlier, compare the two files. The command must print nothing. If it prints a difference, do not trust the release.
+
+   ```sh
+   cmp KEY.pub.pem SAVED.pub.pem
+   ```
+
+   If your copy is of an older key, [follow the signatures from it to this key](#when-the-key-changes). Without a saved copy, you can only see that the release and the repo belong together. You cannot see if somebody changed both. Save the key now for the next release.
+4. Check the signature. It must print "Signature Verified Successfully".
 
    ```sh
    openssl pkeyutl -verify -rawin -pubin -inkey KEY.pub.pem \
      -in SHA512SUMS -sigfile SHA512SUMS.sig
    ```
 
-4. Check that the list is for the version that you want. It names `keepwake-vX.Y.Z.cdx.json`.
-5. Check the file. Set `file` to its name. The command must print the name and "OK". It fails if the file or its line is missing.
+5. Check that the list is for the version that you want. It names `keepwake-vX.Y.Z.cdx.json`.
+6. Check the file. Set `file` to its name. The command must print the name and "OK". It fails if the file or its line is missing.
 
    ```sh
    file=keepwake-aarch64-apple-darwin.tar.xz
@@ -103,7 +110,7 @@ The apt repository has its own OpenPGP key, because apt cannot check ML-DSA. apt
 | --- | --- |
 | Somebody changes a package or the index on the site or on the way | apt refuses it. |
 | Somebody serves an older index again | Nothing. The index has no end date, so a computer can miss an update. It gets only packages that keepwake released. |
-| Somebody steals only the token of the apt repository | The thief can delete the index or serve an older one, so updates stop. The thief cannot install a false package: apt refuses an index of another key, and the install commands take the key from the keepwake repo, which this token cannot change. The next release stops if the index was replaced. |
+| Somebody steals only the token of the apt repository | The thief can delete the index or serve an older one, so updates stop. The thief cannot install a false package: apt refuses an index of another key, and the install commands take the key from the keepwake repo, which this token cannot change. The next release stops if the index or a package has no good signature. It does not notice an older complete state of the repository, because its signature is good. |
 | Somebody can change the keepwake repo when you fetch the key | Nothing. The key comes from there, over HTTPS. |
 | Somebody can approve the release jobs, or steals the private key and can change the site | Nothing. The key is stored as a secret on GitHub. |
 
@@ -111,7 +118,7 @@ A package runs its installation as root. The keepwake package has no installatio
 
 ### With GitHub
 
-This needs the [GitHub CLI](https://cli.github.com) and trusts GitHub instead of the release key. Replace `vX.Y.Z` with the version that you want. Without the last two options, a file from another workflow or an older version also passes.
+This needs the [GitHub CLI](https://cli.github.com) 2.68.0 or newer and trusts GitHub instead of the release key. Replace `vX.Y.Z` with the version that you want. Without the last two options, a file from another workflow or an older version also passes.
 
 ```sh
 gh attestation verify <file> --repo nixrajput/keepwake \
