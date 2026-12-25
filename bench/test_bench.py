@@ -59,6 +59,15 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(bench.Failed):
             bench.idle_sums(counted, counted, [4])
 
+    def test_a_windows_cpu_total_that_did_not_move_gives_no_error(self):
+        times = [(10, 100), (10, 100), (40, 200)]
+        with mock.patch.object(bench, "OS", "windows"), mock.patch.object(bench, "CPU_SEEN", [(10, 100)]), \
+                mock.patch.object(bench, "cpu_times", side_effect=times), \
+                mock.patch.object(bench.time, "sleep") as wait:
+            self.assertAlmostEqual(bench.load_per_cpu(), 0.7)
+            self.assertEqual(bench.CPU_SEEN, [(40, 200)])
+        self.assertEqual(wait.call_count, 2)
+
     def test_a_tool_needs_every_block_of_its_mode(self):
         sleep, idle, desktop = bench.LOGIND_SLEEP, bench.LOGIND_IDLE, bench.DESKTOP
         for tool, enough, parts in (("keepwake", sleep | desktop, (sleep, idle, desktop, sleep | idle, idle | desktop)),

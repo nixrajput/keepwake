@@ -350,7 +350,9 @@ def load_per_cpu():
     if not CPU_SEEN:
         CPU_SEEN.append(cpu_times())
         time.sleep(1)
-    before, now = CPU_SEEN.pop(), cpu_times()
+    before = CPU_SEEN.pop()
+    while (now := cpu_times())[1] == before[1]:  # two calls can fall into one tick of the clock
+        time.sleep(1)
     CPU_SEEN.append(now)
     return 1 - (now[0] - before[0]) / (now[1] - before[1])
 
