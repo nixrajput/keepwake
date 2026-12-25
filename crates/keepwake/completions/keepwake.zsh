@@ -6,6 +6,7 @@ _keepwake() {
         'start:keep the computer awake'
         'status:show the running session'
         'stop:stop the running session'
+        'tray:open the tray app'
         'completions:print completions for a shell'
         'help:show help'
     )
@@ -34,7 +35,7 @@ _keepwake() {
     help)
         (( CURRENT == 2 )) && _describe -t commands 'command' commands
         ;;
-    status | stop)
+    status | stop | tray)
         _arguments '(- *)'{-h,--help}'[show help]'
         ;;
     esac

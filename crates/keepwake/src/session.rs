@@ -465,7 +465,7 @@ fn check_lid_power(options: &StartOptions) -> Result<(), StartError> {
 
 /// Starts a detached session from the `keepwake` binary and waits until it is active. Returns `None` if
 /// the session already came to its normal end.
-/// It runs the current executable again, so only the CLI may call it.
+/// It runs the current executable again, so only the CLI may call it. The tray runs `keepwake start -b`.
 pub fn start_background(options: &StartOptions) -> Result<Option<Status>, StartError> {
     // The session checks all of this again. Here it comes first, before any password prompt.
     options.watch()?;

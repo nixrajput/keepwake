@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32">
+  <title>keepwake</title>
+  <rect width="32" height="32" rx="7" fill="#141118" />
+  <!-- A computer (violet) with a coffee (amber) in front of it: the computer stays awake for as long as the cup steams. Same tile and palette as the sibling projects. -->
+  <rect x="4.7" y="5.6" width="21" height="14.1" rx="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#9b8cff" stroke-width="2.1"/><path d="M2.2 21.75 H28.2 V22.25 A2.7 2.7 0 0 1 25.5 24.95 H4.9 A2.7 2.7 0 0 1 2.2 22.25 Z" fill="#9b8cff"/><path d="M22 15.2 H29 V27.6 H22 Z" fill="#141118"/><path d="M15.9 16.6 H24.1 A.7 .7 0 0 1 24.8 17.3 V22.8 A3.8 3.8 0 0 1 21 26.6 H19 A3.8 3.8 0 0 1 15.2 22.8 V17.3 A.7 .7 0 0 1 15.9 16.6 Z" fill="#141118" stroke="#141118" stroke-width="2.7" stroke-linejoin="round"/><path d="M15.9 16.6 H24.1 A.7 .7 0 0 1 24.8 17.3 V22.8 A3.8 3.8 0 0 1 21 26.6 H19 A3.8 3.8 0 0 1 15.2 22.8 V17.3 A.7 .7 0 0 1 15.9 16.6 Z" fill="#f0a868"/><path d="M24.6 18.9 H25.7 A2.55 2.55 0 0 1 25.7 24 H24.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#f0a868" stroke-width="1.8"/><path d="M18.2 14.2 C17.1 13.1 19.3 12.1 18.2 11 M21.8 14.2 C20.7 13.1 22.9 12.1 21.8 11" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#f0a868" stroke-width="1.65"/>
+</svg>

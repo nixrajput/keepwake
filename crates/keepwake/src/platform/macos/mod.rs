@@ -394,6 +394,9 @@ pub struct ProcessWatch {
 
 impl ProcessWatch {
     pub fn new(target: &ProcessTarget) -> Result<Self, String> {
+        if matches!(target, ProcessTarget::Pid(pid) if *pid == std::process::id()) {
+            return Err("keepwake cannot wait for its own process. Give another one.".into());
+        }
         let fail = |e: io::Error| format!("Cannot watch the process: {e}. Try again.");
         let mut watch = Self {
             queue: Kqueue::new().map_err(fail)?,
@@ -1042,6 +1045,13 @@ mod tests {
         assert!(ProcessWatch::new(&ProcessTarget::Pid(child.id())).is_err());
         let name = ProcessTarget::Name("zz-no-such-process".into());
         assert!(ProcessWatch::new(&name).is_err());
+    }
+
+    #[test]
+    fn keepwake_does_not_wait_for_itself() {
+        let own = ProcessTarget::Pid(std::process::id());
+        let error = ProcessWatch::new(&own).err().expect("a refusal");
+        assert!(error.contains("its own process"), "{error}");
     }
 
     #[test]

@@ -15,6 +15,11 @@ yanked = "deny"
 # "all" also reports transitive crates. Ignore one id at a time, with its reason.
 unmaintained = "all"
 unsound = "all"
+ignore = [
+    { id = "RUSTSEC-2026-0370", reason = "zvariant merged into zbus 6. ksni 0.3.9 needs zbus 5. No vulnerability." },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names merged into zbus 6. ksni 0.3.9 needs zbus 5. No vulnerability." },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive merged into zbus 6. ksni 0.3.9 needs zbus 5. No vulnerability." },
+]
 
 [licenses]
 allow = [
@@ -26,6 +31,11 @@ allow = [
     "MIT",
     "Unicode-3.0",
     "Zlib",
+]
+# Each of these licences is allowed for one crate only: public domain, and the fonts of the tray.
+exceptions = [
+    { crate = "ksni", allow = ["Unlicense"] },
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
 ]
 
 [sources]

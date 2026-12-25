@@ -14,6 +14,7 @@ Usage:
   keepwake start --while <pid|name>    keep awake until a process exits
   keepwake status                      show the running session
   keepwake stop                        stop the running session
+  keepwake tray                        open the tray app
   keepwake completions <shell>         print completions for a shell
   keepwake help [command]              show help
 
@@ -66,6 +67,14 @@ Usage:
 
 The exit code is 0 after a stop and 3 if no session runs.";
 
+const HELP_TRAY: &str = "\
+keepwake tray - open the tray app
+
+Usage:
+  keepwake tray
+
+It starts keepwake-tray from the folder that holds keepwake.";
+
 const HELP_COMPLETIONS: &str = "\
 keepwake completions - print completions for a shell
 
@@ -76,7 +85,7 @@ const HELP_HELP: &str = "\
 keepwake help - show help
 
 Usage:
-  keepwake help [start|status|stop|completions]";
+  keepwake help [start|status|stop|tray|completions]";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -89,6 +98,7 @@ pub enum Command {
     },
     Status,
     Stop,
+    Tray,
     Completions(Shell),
     /// Hidden: the detached session. The arguments after `__hold`.
     Hold(Vec<OsString>),
@@ -134,6 +144,7 @@ pub fn parse(mut args: Vec<OsString>) -> Result<Command, String> {
         "--version" => alone(Command::Version),
         "status" => alone(Command::Status),
         "stop" => alone(Command::Stop),
+        "tray" => alone(Command::Tray),
         LID_GUARD => alone(Command::LidGuard),
         "start" => parse_start(rest),
         "help" => match strs(rest)[..] {
@@ -172,6 +183,7 @@ fn help_for(command: &str) -> Option<&'static str> {
         "start" => HELP_START,
         "status" => HELP_STATUS,
         "stop" => HELP_STOP,
+        "tray" => HELP_TRAY,
         "completions" => HELP_COMPLETIONS,
         "help" => HELP_HELP,
         _ => return None,
@@ -287,6 +299,7 @@ mod tests {
         assert_eq!(run("--version"), Ok(Command::Version));
         assert_eq!(run("status"), Ok(Command::Status));
         assert_eq!(run("stop"), Ok(Command::Stop));
+        assert_eq!(run("tray"), Ok(Command::Tray));
         assert_eq!(run("__lid-guard"), Ok(Command::LidGuard));
         for (name, shell) in [
             ("bash", Shell::Bash),
@@ -303,7 +316,7 @@ mod tests {
 
     #[test]
     fn every_command_has_help() {
-        for name in ["start", "status", "stop", "completions", "help"] {
+        for name in ["start", "status", "stop", "tray", "completions", "help"] {
             let Ok(Command::Help(text)) = run(&format!("help {name}")) else {
                 panic!("no help for {name}");
             };
@@ -385,6 +398,7 @@ mod tests {
             "--forever",
             "status now",
             "stop now",
+            "tray now",
             "completions",
             "completions tcsh",
             "completions bash zsh",

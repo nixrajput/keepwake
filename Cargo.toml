@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/keepwake"]
+members = ["crates/keepwake", "crates/keepwake-tray"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,10 @@ license = "MIT"
 repository = "https://github.com/nixrajput/keepwake"
 readme = "README.md"
 publish = ["crates-io"]
+
+[workspace.dependencies]
+# The same version as above. A published keepwake-tray needs it.
+keepwake = { path = "crates/keepwake", version = "=0.1.0" }
 
 [profile.release]
 opt-level = 3
