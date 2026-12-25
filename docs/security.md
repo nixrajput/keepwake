@@ -56,6 +56,10 @@ ML-DSA-65 is a signature standard (FIPS 204) that is designed to resist quantum 
 
 The installer scripts also compare a SHA-256 checksum. The PowerShell script always does it. The shell script skips it with a message if the system has no `sha256sum` command. That checksum comes from the same place as the script, so it finds a damaged download, not a false one.
 
+`cargo binstall` checks no signature and no checksum of the release archives.
+
+If you install a downloaded `.deb` file, `apt-get` checks no signature. Check the file first, as below. If you use the apt repository, apt checks [another signature](#with-apt).
+
 ### With the signature
 
 You need OpenSSL 3.5 or newer. **The `openssl` of macOS cannot do this.** It is LibreSSL and does not know ML-DSA. On macOS, run `brew install openssl@3.5` and use `$(brew --prefix openssl@3.5)/bin/openssl`.
@@ -74,9 +78,10 @@ You need OpenSSL 3.5 or newer. **The `openssl` of macOS cannot do this.** It is 
 
    ```sh
    file=keepwake-aarch64-apple-darwin.tar.xz
-   grep "  $file\$" SHA512SUMS | shasum -a 512 --check -    # macOS
-   grep "  $file\$" SHA512SUMS | sha512sum --check -        # Linux
+   grep "  $file\$" SHA512SUMS | shasum -a 512 --check -
    ```
+
+   On Linux, use `sha512sum` in place of `shasum -a 512`.
 
    On Windows, compare the result of `Get-FileHash -Algorithm SHA512 <file>` with the line in `SHA512SUMS`.
 
@@ -89,6 +94,20 @@ openssl pkeyutl -verify -rawin -pubin -inkey OLD.pub.pem -in NEW.pub.pem -sigfil
 ```
 
 The new file has no signature only for the first key and after a leak. After a leak, compare it with the security advisory. Old releases stay verifiable with the key that their notes name.
+
+### With apt
+
+The apt repository has its own OpenPGP key, because apt cannot check ML-DSA. apt checks this signature before it uses the index, and the index has the SHA-256 checksum of each package. The key is only for this repository: `signed-by` in the install commands stops apt from accepting it for another one.
+
+| Case | What the signature does |
+| --- | --- |
+| Somebody changes a package or the index on the site or on the way | apt refuses it. |
+| Somebody serves an older index again | Nothing. The index has no end date, so a computer can miss an update. It gets only packages that keepwake released. |
+| Somebody steals only the token of the apt repository | The thief can delete the index or serve an older one, so updates stop. The thief cannot install a false package: apt refuses an index of another key, and the install commands take the key from the keepwake repo, which this token cannot change. The next release stops if the index was replaced. |
+| Somebody can change the keepwake repo when you fetch the key | Nothing. The key comes from there, over HTTPS. |
+| Somebody can approve the release jobs, or steals the private key and can change the site | Nothing. The key is stored as a secret on GitHub. |
+
+A package runs its installation as root. The keepwake package has no installation scripts, and `release/test-deb.sh` checks this.
 
 ### With GitHub
 
@@ -104,4 +123,4 @@ gh attestation verify <file> --repo nixrajput/keepwake \
 
 Each release has a list of all dependencies of both programs: `keepwake-vX.Y.Z.cdx.json` and `keepwake-tray-vX.Y.Z.cdx.json`, in the CycloneDX format. CI checks the dependencies for known vulnerabilities with `cargo deny`.
 
-Each archive holds the licence texts of the libraries and fonts in its programs: `THIRD-PARTY-LICENSES.txt`, and `RUST-LIBRARY-LICENSES.html` for the Rust standard library.
+Each archive holds the licence texts of the libraries and fonts in its programs: `THIRD-PARTY-LICENSES.txt`, and `RUST-LIBRARY-LICENSES.html` for the Rust standard library. The Debian package has them in `/usr/share/doc/keepwake`.

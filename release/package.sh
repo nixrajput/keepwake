@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Makes the installers, the Homebrew formula and the Scoop manifest for the tag $1.
-# target/distrib holds the archive of every target and nothing else. Needs `dist` and jq.
+# Makes the installers, the Debian packages, the Homebrew formula and the Scoop manifest for the tag $1.
+# target/distrib holds the archive of every target and nothing else. Needs `dist`, jq, dpkg-deb and
+# readelf.
 #   release-files/      every file of the GitHub release
 #   package-manifests/  keepwake.rb, keepwake.json and release-notes.md
 set -euo pipefail
@@ -13,16 +14,21 @@ mkdir package-manifests release-files
 # so that no build job can state a checksum for the archive of another one.
 plan=$(dist plan --tag="$tag" --output-format=json)
 archives=$(bash "$(dirname "$0")/targets.sh")
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+export SOURCE_DATE_EPOCH
 while read -r _ archive; do
     hash=$(sha256sum <"$built/$archive" | cut -d' ' -f1)
     echo "$hash *$archive" >"$built/$archive.sha256"
     plan=$(jq -e --arg archive "$archive" --arg hash "$hash" \
         'if .artifacts[$archive] then .artifacts[$archive].checksums = {sha256: $hash} else error("not in the plan") end' <<<"$plan")
+    case $archive in *linux*) bash "$(dirname "$0")/deb.sh" "$built/$archive" "${tag#v}" release-files ;; esac
 done <<<"$archives"
 printf '%s\n' "$plan" >"$built/build-dist-manifest.json"
 dist build --artifacts=global --tag="$tag" --output-format=json >dist-manifest.json
 jq -er .announcement_github_body dist-manifest.json >package-manifests/release-notes.md
 cat >>package-manifests/release-notes.md <<'NOTES'
+
+[Commands for Debian, Ubuntu, Scoop and Cargo, and how to remove keepwake](https://github.com/nixrajput/keepwake#install)
 
 [How to verify a download](https://github.com/nixrajput/keepwake/blob/main/docs/security.md#verify-a-release)
 NOTES

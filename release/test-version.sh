@@ -76,3 +76,18 @@ printf '[toolchain]\npath = "%s/toolchain"\n' "$tmp" >repo/rust-toolchain.toml
 check 0.2.0 "a repo with its own toolchain"
 [ ! -e ran ] || { echo "FAILED: version.sh ran a program of the repo." >&2 && exit 1; }
 echo "The version is right, and each false version is refused."
+
+# A job of an old release must not bring an old version back to Homebrew or Scoop.
+printf 'class Keepwake < Formula\n  version "1.10.0"\n' >keepwake.rb
+printf '{\n  "version": "1.10.0",\n  "license": "MIT"\n}\n' >keepwake.json
+newer() { bash "$here/check-newer.sh" "$1" "$2" 2>/dev/null; }
+for file in keepwake.rb keepwake.json; do
+    for tag in v1.10.0 v1.11.0; do
+        newer "$file" "$tag" || { echo "FAILED: $file refuses $tag." >&2 && exit 1; }
+    done
+    ! newer "$file" v1.9.0 || { echo "FAILED: $file takes an old version." >&2 && exit 1; }
+done
+newer missing v1.0.0 || { echo "FAILED: a missing file is refused." >&2 && exit 1; }
+echo nothing >empty
+! newer empty v1.0.0 || { echo "FAILED: a file without a version is taken." >&2 && exit 1; }
+echo "An old release cannot replace a newer one."

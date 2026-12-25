@@ -15,7 +15,7 @@ Last updated: 2026-12-24
 | Dependencies  | `deny.toml` lists the accepted licences and sources                                          |
 | Tests         | `cargo test` on a temporary state folder, plus the Linux tests that need logind or a desktop |
 | Lint / format | `cargo clippy` with warnings as errors, `cargo fmt`                                          |
-| Publishing    | GitHub releases, a Homebrew tap, a Scoop bucket and crates.io, started by a `v*` tag         |
+| Publishing    | GitHub releases, a Homebrew tap, a Scoop bucket, an apt repository and crates.io (`v*` tag)  |
 
 ### Layout
 

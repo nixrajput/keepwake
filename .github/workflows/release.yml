@@ -53,6 +53,10 @@ jobs:
         env:
           REHEARSAL: ${{ github.event_name != 'push' }}
         run: bash release/pick-key.sh "$KEYS" "$(date -u +%F)" || [ "$REHEARSAL" = true ]
+      - name: Check the key of the apt repository
+        env:
+          REHEARSAL: ${{ github.event_name != 'push' }}
+        run: bash release/check-apt-key.sh || [ "$REHEARSAL" = true ]
 
   # Before anything is published, so that an expired token cannot leave half a release.
   tokens:
@@ -70,11 +74,19 @@ jobs:
       - name: Check the token of the Homebrew tap
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-        run: bash release/check-token.sh nixrajput/homebrew-keepwake
+        run: bash release/check-token.sh nixrajput/homebrew-tap
       - name: Check the token of the Scoop bucket
         env:
           TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
         run: bash release/check-token.sh nixrajput/scoop-keepwake
+      - name: Check the token of the apt repository
+        env:
+          TOKEN: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+        run: bash release/check-token.sh nixrajput/apt-keepwake
+      - name: Check the private key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash release/check-apt-key.sh
 
   test:
     needs: verify
@@ -392,6 +404,8 @@ jobs:
           printf '\nSigned with the key [%s](https://github.com/%s/blob/%s/%s).\n' "$KEY" "$GH_REPO" "$TAG" "$KEY" >> "$notes"
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" files/*
 
+  # Other tools share this tap. So the job adds its own file only and never forces a push. If the
+  # push is refused, run the job again: it takes the new state of the tap.
   homebrew:
     needs: [verify, package, release]
     runs-on: ubuntu-latest
@@ -405,7 +419,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nixrajput/homebrew-keepwake
+          repository: nixrajput/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
           path: tap
@@ -418,6 +432,7 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          bash release/check-newer.sh tap/Formula/keepwake.rb "$TAG"
           mkdir -p tap/Formula
           mv package-manifests/keepwake.rb tap/Formula/
           cd tap
@@ -453,6 +468,7 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          bash release/check-newer.sh bucket/bucket/keepwake.json "$TAG"
           mkdir -p bucket/bucket
           mv package-manifests/keepwake.json bucket/bucket/
           cd bucket
@@ -461,6 +477,49 @@ jobs:
           git add bucket/keepwake.json
           git commit -m "chore: update keepwake to $TAG"
           git push
+
+  # docs/releasing.md, "The apt repository", says what happens if this job fails or runs again.
+  apt:
+    needs: [verify, sign, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nixrajput/apt-keepwake
+          ref: master
+          token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+          persist-credentials: true # the push below needs it
+          path: apt
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.sign.outputs.id }}
+          digest: ${{ needs.sign.outputs.digest }}
+          path: files
+      - name: Install the tools of Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils gpg gpg-agent gpgv
+      - name: Make and sign the repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash release/apt-repo.sh apt site files/keepwake_amd64.deb files/keepwake_arm64.deb
+      # A second run for the same tag also makes a commit, because the index has a new date.
+      - name: Publish the repository
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          git -C apt config user.name "github-actions[bot]"
+          git -C apt config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C apt --work-tree="$PWD/site" add --all
+          git -C apt commit --quiet -m "chore: update keepwake to $TAG"
+          git -C apt push
 
   # Trusted publishing: crates.io gives this job a token that lasts minutes. No secret is stored.
   crates:
