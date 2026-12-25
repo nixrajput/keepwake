@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the apt repository in the new folder $2: the packages $3..., and the older packages of the
-# repository in the folder $1. Signs the index with $APT_SIGNING_KEY. Makes no folder $2 if no
-# package changes.
+# repository in the folder $1. Signs the index with $APT_SIGNING_KEY. Makes no folder $2 if
+# there is nothing to change.
 # Needs apt-ftparchive, dpkg-deb, gpg and gpgv. $APT_KEY is the public key, for the tests.
 set -euo pipefail
 old=$1
@@ -18,6 +18,39 @@ export GNUPGHOME
 trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
 gpg --batch --dearmor <"$key" >"$GNUPGHOME/public.gpg"
 verify() { gpgv --quiet --keyring "$GNUPGHOME/public.gpg" "$@"; }
+hash_of() { sha256sum <"$1" | cut -d' ' -f1; }
+readme() {
+    cat <<'END'
+# apt repository of nixrajput
+
+The release workflow of [keepwake](https://github.com/nixrajput/keepwake) makes every file here. Do not change them by hand: the next release would stop.
+[How to install keepwake](https://github.com/nixrajput/keepwake#install). Take the key only from there, never from this repo.
+END
+}
+
+# Prints each file of the old site that is missing, or that a run does not make like this. The index
+# files and packages in the list $1 are checked already.
+find_changes() (
+    cd "$old"
+    find . -path ./.git -prune -o ! -type d ! -type f -print
+    find . -path ./.git -prune -o -type f -printf '%P\n' | while IFS= read -r file; do
+        case $file in
+        README.md) readme | cmp -s - "$file" ;;
+        .nojekyll) [ ! -s "$file" ] ;;
+        # gpgv accepts text outside the signature, but apt does not.
+        dists/stable/InRelease) [ "$(sed -n '1p; /^-----/p; $p' "$file")" = "$signed_lines" ] ;;
+        dists/stable/Release) [ "$(<"$file")" = "$release" ] ;;
+        dists/stable/Release.gpg) verify "$file" dists/stable/Release 2>/dev/null ;;
+        *) grep -qxF -- "$file" "$1" || [[ $file =~ ^dists/stable/main/binary-(amd64|arm64)/by-hash/SHA256/$(hash_of "$file")$ ]] ;;
+        esac || echo "$file"
+    done
+    while IFS= read -r file; do [ -e "$file" ] || echo "$file"; done <"$2"
+)
+signed_lines='-----BEGIN PGP SIGNED MESSAGE-----
+-----BEGIN PGP SIGNED MESSAGE-----
+-----BEGIN PGP SIGNATURE-----
+-----END PGP SIGNATURE-----
+-----END PGP SIGNATURE-----'
 
 mkdir "$new"
 mkdir "$new/pool"
@@ -46,6 +79,16 @@ else
     found=$(cd "$old" && find pool ! -type d | LC_ALL=C sort)
     [ "$found" = "$listed" ] || fail "The folder pool holds a file that the signed index does not name."
     cp "$old"/pool/*.deb "$new/pool/"
+
+    { sed 's|^[^ ]*  |dists/stable/|' "$GNUPGHOME/indexes" && echo "$listed"; } >"$GNUPGHOME/checked"
+    {
+        printf '%s\n' .nojekyll README.md dists/stable/Release dists/stable/Release.gpg
+        sed -E 's|^([^ ]*)  (.*)/[^/]*$|dists/stable/\2/by-hash/SHA256/\1|' "$GNUPGHOME/indexes"
+    } >"$GNUPGHOME/needed"
+    changes=$(find_changes "$GNUPGHOME/checked" "$GNUPGHOME/needed")
+    if [ -n "$changes" ]; then
+        echo "::warning::$(printf '%q' "$(head -n 1 <<<"$changes")") in the repository is not as a run makes it, so this run makes every file again. If nobody changed it on purpose, treat the token as stolen."
+    fi
 fi
 
 for package in "$@"; do
@@ -62,11 +105,16 @@ versions=$(cd "$new/pool" && printf '%s\n' *.deb | cut -d_ -f2 | sort -Vu)
 while read -r version; do
     rm "$new"/pool/keepwake_"$version"_*.deb
 done < <(head -n "-$KEEP_VERSIONS" <<<"$versions")
-# A new index would drop the index files that a cached InRelease of the version before still needs.
 if [ -e "$old/pool" ] && diff -r "$old/pool" "$new/pool" >/dev/null; then
-    rm -r "$new"
-    echo "No package changed, so the repository stays as it is."
-    exit
+    if [ -z "$changes" ]; then
+        rm -r "$new"
+        echo "No file changed, so the repository stays as it is."
+        exit
+    fi
+    # A cached InRelease of the version before still needs its index files.
+    for file in "$old"/dists/stable/main/binary-{amd64,arm64}/by-hash/SHA256/*; do
+        if [ -f "$file" ] && [ "$(hash_of "$file")" = "${file##*/}" ]; then cp "$file" "$new/${file#"$old/"}"; fi
+    done
 fi
 
 cd "$new"
@@ -98,9 +146,4 @@ verify Release.gpg Release
 
 cd ../..
 touch .nojekyll # GitHub Pages then serves the files as they are
-cat >README.md <<'END'
-# apt repository of nixrajput
-
-The release workflow of [keepwake](https://github.com/nixrajput/keepwake) makes every file here. Do not change them by hand: the next release would stop.
-[How to install keepwake](https://github.com/nixrajput/keepwake#install). Take the key only from there, never from this repo.
-END
+readme >README.md
