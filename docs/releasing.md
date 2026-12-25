@@ -219,7 +219,7 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 apt cannot check ML-DSA signatures. So the repository has its own OpenPGP key, which signs nothing else. It is an Ed25519 key, because the apt of Debian 12, Ubuntu 22.04 and every newer version accepts it.
 
-`release/apt-key.asc` is the public key. It ends after 2 years. A release warns 6 months before that, and stops when the key has ended. A shorter life would cost more than it protects: after each change, every user must fetch the new key by hand.
+`release/apt-key.asc` is the public key. It ends after 2 years. A release warns 6 months before that, and stops when the key has ended. Only a release gives this warning. So also put the end date in your calendar: when the key ends, `apt-get update` fails on most systems, also without a new release. A shorter life would cost more than it protects: after each change, every user must fetch the new key by hand.
 
 CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg` (`brew install gnupg`).
 
