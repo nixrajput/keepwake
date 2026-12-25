@@ -107,7 +107,17 @@ keepwake start 2h --lid    # also with the lid closed, see the limits
 brew install nixrajput/keepwake/keepwake
 ```
 
-**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them:
+**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of keepwake. This needs `curl`:
+
+```sh
+sudo install -d -m 755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/keepwake.asc https://nixrajput.github.io/apt-keepwake/keepwake.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/keepwake.asc] https://nixrajput.github.io/apt-keepwake stable main" | sudo tee /etc/apt/sources.list.d/keepwake.list
+sudo apt-get update
+sudo apt-get install keepwake
+```
+
+Or without the repository, from one downloaded file. You then get no updates:
 
 ```sh
 file=keepwake_$(dpkg --print-architecture).deb
@@ -149,6 +159,7 @@ First run `keepwake stop` and select "Quit" in the tray menu, so that nothing of
 | Installed with | Update | Remove |
 | --- | --- | --- |
 | Homebrew | `brew upgrade keepwake` | `brew uninstall keepwake` |
+| apt repository | `sudo apt-get update`, then `sudo apt-get install keepwake` | `sudo apt-get remove keepwake`, then `sudo rm /etc/apt/sources.list.d/keepwake.list /etc/apt/keyrings/keepwake.asc` |
 | `.deb` file | Run the install commands again. | `sudo apt-get remove keepwake` |
 | Scoop | `scoop update keepwake` | `scoop uninstall keepwake` |
 | Script | Run the script again. | Delete `keepwake` and `keepwake-tray` from `~/.local/bin`. |
@@ -159,6 +170,8 @@ These files stay after a removal. Delete them yourself if you do not need them:
 - your [settings file](#settings)
 - the session folder: `/var/tmp/keepwake-<user id>` on Linux, `%LOCALAPPDATA%\keepwake` on Windows
 - a line with `keepwake/env.sh` in your shell files, if you used the script on macOS or Linux. Delete it before you delete the folder `~/.config/keepwake`.
+
+The key of the apt repository changes at least every 2 years. If `apt-get update` then reports a wrong or expired signature, run the `curl` command for the key again.
 
 ### Prerequisites
 

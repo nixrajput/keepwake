@@ -56,7 +56,7 @@ ML-DSA-65 is a signature standard (FIPS 204) that is designed to resist quantum 
 
 The installer scripts also compare a SHA-256 checksum. The PowerShell script always does it. The shell script skips it with a message if the system has no `sha256sum` command. That checksum comes from the same place as the script, so it finds a damaged download, not a false one.
 
-If you install a downloaded `.deb` file, `apt-get` checks no signature. Check the file first, as below.
+If you install a downloaded `.deb` file, `apt-get` checks no signature. Check the file first, as below. If you use the apt repository, apt checks [another signature](#with-apt).
 
 ### With the signature
 
@@ -91,6 +91,19 @@ openssl pkeyutl -verify -rawin -pubin -inkey OLD.pub.pem -in NEW.pub.pem -sigfil
 ```
 
 The new file has no signature only for the first key and after a leak. After a leak, compare it with the security advisory. Old releases stay verifiable with the key that their notes name.
+
+### With apt
+
+The apt repository has its own OpenPGP key, because apt cannot check ML-DSA. apt checks this signature before it uses the index, and the index has the SHA-256 checksum of each package. The key is only for this repository: `signed-by` in the install commands stops apt from accepting it for another one.
+
+| Case | What the signature does |
+| --- | --- |
+| Somebody changes a package or the index on the site or on the way | apt refuses it. |
+| Somebody serves an older index again | Nothing. The index has no end date, so a computer can miss an update. It gets only packages that keepwake released. |
+| The site is false when you fetch the key for the first time | Nothing. The key comes from the same site, over HTTPS. Compare it with [release/apt-key.asc](../release/apt-key.asc). |
+| Somebody can approve the release jobs, or steals the private key and can change the site | Nothing. The key is stored as a secret on GitHub. |
+
+A package runs its installation as root. The keepwake package has no installation scripts, and `release/test-deb.sh` checks this.
 
 ### With GitHub
 

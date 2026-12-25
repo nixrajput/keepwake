@@ -15,6 +15,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `keepwake tray` opens the tray app: a menu to start and stop a session, and a settings window.
 - The logo is in the tray, the settings window, the Windows programs, the Linux menu entry and the help on a terminal.
 - `keepwake completions` prints completions for bash, zsh, fish and PowerShell.
-- Releases for macOS, Linux and Windows with installers, a Homebrew formula, a Scoop manifest, a Debian package, a dependency list and a signed checksum list.
+- Releases for macOS, Linux and Windows with installers, a Homebrew formula, a Scoop manifest, a Debian package with an apt repository, a dependency list and a signed checksum list.
 - An install guide for each system, with the commands to update and remove.
 - Documents for the limits of each system, the use of administrator rights and the check of a download.

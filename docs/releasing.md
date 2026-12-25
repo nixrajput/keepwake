@@ -3,17 +3,18 @@
 A tag `vX.Y.Z` on `main` starts [release.yml](../.github/workflows/release.yml). It tests, builds, signs and publishes.
 
 ```text
-verify -> tokens, test, crates-verify, 5 builds, sbom -> package -> sign -> attest -> release -> homebrew, scoop, crates
+verify -> tokens, test, crates-verify, 5 builds, sbom -> package -> sign -> attest -> release -> homebrew, scoop, apt, crates
 ```
 
 | Job | Secret or right |
 | --- | --- |
-| `tokens` | the two package tokens, environment `release-packages`, waits for approval |
+| `tokens` | the three package tokens and `APT_SIGNING_KEY`, environment `release-packages`, waits for approval |
 | `sign` | `KEEPWAKE_SIGNING_KEY`, environment `release-signing`, waits for approval |
 | `attest` | OpenID token, to write attestations |
 | `release` | may write to this repo, environment `github-release`, waits for approval |
 | `homebrew` | `HOMEBREW_TAP_GITHUB_TOKEN`, environment `release-packages`, waits for approval |
 | `scoop` | `SCOOP_TAP_GITHUB_TOKEN`, environment `release-packages`, waits for approval |
+| `apt` | `APT_REPO_GITHUB_TOKEN` and `APT_SIGNING_KEY`, environment `release-packages`, waits for approval |
 | `crates` | OpenID token, environment `crates-io`, waits for approval. crates.io returns a token that lasts minutes |
 | all others | read this repo, no secret |
 
@@ -26,7 +27,7 @@ WARNING: A tag runs the `release.yml` of its own commit. The checks and the appr
 | Setting | What it does |
 | --- | --- |
 | Ruleset for all tags | Only an administrator can create, change or delete a tag. |
-| Environments with a reviewer | The signing key, the package tokens and the crates.io token are given out only after an approval. |
+| Environments with a reviewer | The signing keys, the package tokens and the crates.io token are given out only after an approval. |
 | Immutable releases | Nobody can change the files or the tag of a published release. |
 | Trusted publishing only | crates.io accepts new versions only from this workflow and its environment. |
 
@@ -43,13 +44,18 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 1. Make the first signing key, as below. Commit the public key.
 2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
-4. Create `nixrajput/homebrew-keepwake` and `nixrajput/scoop-keepwake`, public, each with a README.
+4. Create `nixrajput/homebrew-keepwake`, `nixrajput/scoop-keepwake` and `nixrajput/apt-keepwake`, public, each with a README and the branch `main`. Turn on GitHub Pages for the last one:
+
+   ```sh
+   gh api -X POST repos/nixrajput/apt-keepwake/pages -f "source[branch]=main" -f "source[path]=/"
+   ```
+
 5. Create the environments `release-signing`, `github-release`, `release-packages` and `crates-io`. For each one:
    - Limit it to tags that match `v*`.
    - Add yourself as a required reviewer.
    - Turn off "Allow administrators to bypass configured protection rules".
 6. Store the private key in `release-signing`, as below.
-7. Make the two package tokens, as in [Tokens](#tokens). Store them in `release-packages`.
+7. Make the three package tokens, as in [Tokens](#tokens). Store them in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
 8. Publish both packages to crates.io by hand once. Then, for each package:
    - Add a trusted publisher: this repo, workflow `release.yml`, environment `crates-io`.
    - Turn on "Require trusted publishing for all new versions".
@@ -60,6 +66,7 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 | --- | --- | --- | --- |
 | `HOMEBREW_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/homebrew-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
 | `SCOOP_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/scoop-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
+| `APT_REPO_GITHUB_TOKEN` | fine-grained, only `nixrajput/apt-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
 | `GITHUB_TOKEN` | each job in `release.yml` names its own rights | one job | GitHub makes it |
 | crates.io | trusted publishing, nothing is stored | 30 minutes | crates.io makes it |
 
@@ -180,7 +187,7 @@ Do this once a year, in month 10 or 11.
    git push origin vX.Y.Z
    ```
 
-5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop` and `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
+5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
 6. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
 
 WARNING: A version on crates.io is permanent. You can yank it, but you cannot replace it.
@@ -192,6 +199,57 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 - **Oldest systems:** the script reads the needed glibc from the programs. The build runner has glibc 2.35, so the package installs on Ubuntu 22.04, Debian 12 and newer. If you change the runner, correct the README.
 - **Libraries:** the script fails if a program needs a library that it does not know. Add the package of that library to `Depends` then. If the tray loads a new library at run time, add its package to `Recommends`. The script cannot find those.
 - **Test:** `release/test-deb.sh` runs in CI. It needs Linux.
+
+## The apt repository
+
+<https://nixrajput.github.io/apt-keepwake> is the GitHub Pages site of `nixrajput/apt-keepwake`. The job `apt` runs `release/apt-repo.sh`. It adds the two signed packages of the release, makes a new index, signs it and replaces the content of the repo. `release/test-apt.sh` tests the script in CI.
+
+- **Size:** the 5 newest versions stay. Older ones are on the release page. The branch `main` always has one commit, so git does not keep the packages that left.
+- **The job runs twice:** the packages stay the same, and the index gets a new date. This does no harm.
+- **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again.
+- **A file in the repo was changed by hand:** the job stops, because it takes an old package only if the signed index names it. Find out who changed it. Then delete `dists/stable/InRelease` and run the job again. The repository then starts again with the new version only.
+- **Caches:** GitHub Pages can serve the old index for about 10 minutes. The index files of the last version stay under their hash, so an old index still works.
+- **No `Valid-Until`:** apt could then refuse an old index that somebody serves again. But the index would need a new signature every few days, so a job would have to use the key without your approval. That is the greater risk. [security.md](security.md#with-apt) names what remains.
+
+### The key of the apt repository
+
+apt cannot check ML-DSA signatures. So the repository has its own OpenPGP key, which signs nothing else. It is an Ed25519 key, because the apt of Debian 12, Ubuntu 22.04 and every newer version accepts it.
+
+`release/apt-key.asc` is the public key. It ends after 2 years. A release warns 6 months before that, and stops when the key has ended. A shorter life would cost more than it protects: after each change, every user must fetch the new key by hand.
+
+CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg` (`brew install gnupg`).
+
+1. Run `bash release/new-apt-key.sh | pbcopy`. While the script runs, `gpg` keeps the private key in a temporary folder outside the repo. After that, it is only in the clipboard.
+2. Paste it into a password manager and save it.
+3. Store it, and clear the clipboard. The first command must print "The key of the apt repository is valid."
+
+   ```sh
+   APT_SIGNING_KEY="$(pbpaste)" bash release/check-apt-key.sh
+   pbpaste | gh secret set APT_SIGNING_KEY --env release-packages --repo nixrajput/keepwake
+   pbcopy </dev/null
+   ```
+
+4. Commit `release/apt-key.asc` and merge it in a pull request. Until then, a release stops at the job `verify` or `tokens`.
+
+To change the key:
+
+1. Follow the steps above with `bash release/new-apt-key.sh --replace | pbcopy`.
+2. Write in `CHANGELOG.md` that users of apt must fetch the new key, with the command from the README. Until they do, their `apt-get update` fails.
+3. Make a release. The new index names only the new version, because the new key did not sign the old index.
+
+If the key leaked, change it at once. Then do steps 2, 3 and 6 of [If the signing key leaked](#if-the-signing-key-leaked). A computer trusts the leaked key until its user fetches the new one, so the advisory must say so. A thief also needs the site or the connection of the user to use the key.
+
+## homebrew-core
+
+`brew install keepwake`, without the name of the tap, needs a formula in homebrew-core. Read the [current rules](https://docs.brew.sh/Package-Acceptance-Policy) first. On 2026-12-25 they were:
+
+- 225 stars, 90 forks or 90 watchers, because the owner of the repo submits the formula
+- a repo that is at least 30 days old
+- a stable version with a tag that does not change
+- a formula that builds from source. The formula of this tap installs finished programs, so write a new one
+- a working `livecheck`
+
+When the formula is accepted, change the command in the README, and decide what happens to the tap.
 
 ## winget
 
