@@ -44,7 +44,7 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 1. Make the first signing key, as below. Commit the public key.
 2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
-4. Create `nixrajput/homebrew-keepwake`, `nixrajput/scoop-keepwake` and `nixrajput/apt-keepwake`, public, each with a README and the branch `main`. Turn on GitHub Pages for the last one:
+4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-keepwake` and `nixrajput/apt-keepwake`, public, each with a README. The last one needs the branch `main` and GitHub Pages:
 
    ```sh
    gh api -X POST repos/nixrajput/apt-keepwake/pages -f "source[branch]=main" -f "source[path]=/"
@@ -64,13 +64,17 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 
 | Token | Exact permission | Longest life | Where |
 | --- | --- | --- | --- |
-| `HOMEBREW_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/homebrew-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
+| `HOMEBREW_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/homebrew-tap`, "Contents: read and write" | 90 days | environment `release-packages` |
 | `SCOOP_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/scoop-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
 | `APT_REPO_GITHUB_TOKEN` | fine-grained, only `nixrajput/apt-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
 | `GITHUB_TOKEN` | each job in `release.yml` names its own rights | one job | GitHub makes it |
 | crates.io | trusted publishing, nothing is stored | 30 minutes | crates.io makes it |
 
 GitHub adds "Metadata: read" to each fine-grained token. Give nothing else.
+
+`nixrajput/homebrew-tap` holds the packages of several tools. So `HOMEBREW_TAP_GITHUB_TOKEN` can change the package of each of them, not only of keepwake. If it is stolen, check every file in the tap.
+
+The job `homebrew` changes only `Formula/keepwake.rb`. If another tool changes the tap at the same moment, GitHub refuses the push and the job fails. It never forces a push. Run the failed job again: it then starts from the new state of the tap.
 
 The job `tokens` runs before anything is published. It fails if a token is missing, expired, valid for more than 90 days, not fine-grained, or not able to push. It warns in the last 14 days.
 

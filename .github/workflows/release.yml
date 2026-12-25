@@ -74,7 +74,7 @@ jobs:
       - name: Check the token of the Homebrew tap
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-        run: bash release/check-token.sh nixrajput/homebrew-keepwake
+        run: bash release/check-token.sh nixrajput/homebrew-tap
       - name: Check the token of the Scoop bucket
         env:
           TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
@@ -404,6 +404,8 @@ jobs:
           printf '\nSigned with the key [%s](https://github.com/%s/blob/%s/%s).\n' "$KEY" "$GH_REPO" "$TAG" "$KEY" >> "$notes"
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" files/*
 
+  # Other tools share this tap. So the job adds its own file only and never forces a push. If the
+  # push is refused, run the job again: it takes the new state of the tap.
   homebrew:
     needs: [verify, package, release]
     runs-on: ubuntu-latest
@@ -417,7 +419,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nixrajput/homebrew-keepwake
+          repository: nixrajput/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
           path: tap

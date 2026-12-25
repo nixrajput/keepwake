@@ -104,7 +104,7 @@ keepwake start 2h --lid    # also with the lid closed, see the limits
 **macOS**, with [Homebrew](https://brew.sh):
 
 ```sh
-brew install nixrajput/keepwake/keepwake
+brew install nixrajput/tap/keepwake
 ```
 
 **Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of keepwake. This needs `curl`:
