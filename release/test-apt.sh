@@ -89,15 +89,18 @@ for file in changed/dists/stable/main/binary-amd64/by-hash/SHA256/*; do cp chang
 # The token of the repository can change its files. So users must not get the key from there.
 ! grep -rl "PUBLIC KEY BLOCK" one || fail "The repository offers a key."
 
-# The next version keeps the first one, and the same job can run twice.
+# The next version keeps the first one.
 sample 1.10.0
 must repo one two 1.10.0
 [ "$(candidate two key.asc)" = 1.10.0 ] || fail "apt does not offer 1.10.0."
 [ "$(find two/pool -name '*.deb' | wc -l)" -eq 4 ] || fail "An old version is missing."
 hash=$(sha256sum <one/dists/stable/main/binary-amd64/Packages | cut -d' ' -f1)
 [ -e "two/dists/stable/main/binary-amd64/by-hash/SHA256/$hash" ] || fail "The index of the last version is missing."
-must repo two twice 1.10.0
-diff -r two/pool twice/pool || fail "A second run changes the packages."
+# If the job runs again, also for the older version, the site and its index of the last version stay.
+for version in 1.10.0 1.2.0; do
+    must repo two twice $version
+    [ ! -e twice ] || fail "A second run for $version makes a new index."
+done
 
 # Whoever can write to the repository must not get a signature for a file.
 cp -R two more && cp v1.10.0/keepwake_amd64.deb more/pool/keepwake_99.0.0_amd64.deb
