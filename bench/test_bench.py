@@ -323,6 +323,24 @@ class LoadRecordTest(unittest.TestCase):
             inside = False
         self.assertIn(["load", "idle", "9.0"], self.rows())
 
+    def test_a_sample_that_fails_fails_the_phase(self):
+        b = stand_in_bench(self)
+        calls = []
+
+        def load():
+            # Only one periodic reading fails, so a later reading cannot raise in its place.
+            calls.append(None)
+            if len(calls) == 3:
+                raise OSError("no load")
+            return len(calls) / 10
+
+        patched(self, bench, LOAD_SAMPLE_S=0.01, load_per_cpu=load)
+        with self.assertRaisesRegex(OSError, "no load"), bench.load_record(b.out, "idle"):
+            end = time.monotonic() + 5
+            while len(calls) < 3 and time.monotonic() < end:
+                time.sleep(0.01)
+        self.assertEqual(self.rows(), [["load", "idle", "0.1"], ["load", "idle", "0.2"]])
+
     def test_every_gated_measurement_runs_inside_its_load_record(self):
         b = stand_in_bench(self)
         phase, calls = [None], set()

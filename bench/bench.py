@@ -15,6 +15,7 @@ top's IDLEW on macOS and voluntary context switches on Linux. Windows has only c
 BENCH_TMPDIR moves the temporary home folder. Keep it short: it holds a Unix socket.
 """
 import argparse
+import concurrent.futures
 import contextlib
 import ctypes
 import datetime
@@ -367,15 +368,17 @@ def load_record(out, phase):
         while not done.wait(LOAD_SAMPLE_S):
             seen.append(load_per_cpu())
 
-    sampler = threading.Thread(target=sample, daemon=True)
-    sampler.start()
-    try:
-        yield
-    finally:
-        done.set()
-        sampler.join()
-        for value in [*seen, load_per_cpu()]:
-            out.row("load", phase, round(value, 4))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            sampler = pool.submit(sample)
+            yield
+        finally:
+            done.set()  # before the pool closes, because closing waits for the sampler
+            concurrent.futures.wait([sampler])
+            for value in seen:
+                out.row("load", phase, round(value, 4))
+            sampler.result()  # raises what a periodic reading raised
+            out.row("load", phase, round(load_per_cpu(), 4))
 
 
 def wait_for_quiet():
