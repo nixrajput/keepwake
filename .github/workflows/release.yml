@@ -508,19 +508,16 @@ jobs:
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: bash release/apt-repo.sh apt site files/keepwake_amd64.deb files/keepwake_arm64.deb
-      # The branch always has one commit, so that git does not keep every old package. The lease
-      # stops the push if somebody changed the branch after the checkout.
+      # A second run for the same tag also makes a commit, because the index has a new date.
       - name: Publish the repository
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          before=$(git -C apt rev-parse HEAD)
           git -C apt config user.name "github-actions[bot]"
           git -C apt config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C apt --work-tree="$PWD/site" add --all
-          tree=$(git -C apt write-tree)
-          commit=$(git -C apt commit-tree "$tree" -m "chore: update keepwake to $TAG")
-          git -C apt push --force-with-lease="master:$before" origin "$commit:refs/heads/master"
+          git -C apt commit --quiet -m "chore: update keepwake to $TAG"
+          git -C apt push
 
   # Trusted publishing: crates.io gives this job a token that lasts minutes. No secret is stored.
   crates:

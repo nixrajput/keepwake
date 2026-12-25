@@ -208,9 +208,10 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 <https://nixrajput.github.io/apt-keepwake> is the GitHub Pages site of `nixrajput/apt-keepwake`. The job `apt` runs `release/apt-repo.sh`. It adds the two signed packages of the release, makes a new index, signs it and replaces the content of the repo. `release/test-apt.sh` tests the script in CI.
 
-- **Size:** the 5 newest versions stay. Older ones are on the release page. The branch `master` always has one commit, so git does not keep the packages that left.
-- **The job runs twice:** the packages stay the same, and the index gets a new date. This does no harm.
-- **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again.
+- **Size of the site:** the 5 newest versions stay, about 45 MB. Older ones are on the release page.
+- **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt-keepwake --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
+- **The job runs twice:** the packages stay the same. The index gets a new date, so there is one more commit. This does no harm.
+- **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
 - **A file in the repo was changed by hand:** the job stops, because it takes an old package only if the signed index names it. Find out who changed it. Then delete `dists/stable/InRelease` and run the job again. The repository then starts again with the new version only.
 - **Caches:** GitHub Pages can serve the old index for about 10 minutes. The index files of the last version stay under their hash, so an old index still works.
 - **No `Valid-Until`:** apt could then refuse an old index that somebody serves again. But the index would need a new signature every few days, so a job would have to use the key without your approval. That is the greater risk. [security.md](security.md#with-apt) names what remains.
