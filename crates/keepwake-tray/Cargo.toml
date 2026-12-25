@@ -1,6 +1,6 @@
 [package]
 name = "keepwake-tray"
-description = "Tray app for keepwake"
+description = "Tray menu and settings window for keepwake, which keeps the computer awake for a set time"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
