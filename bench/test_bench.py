@@ -494,12 +494,12 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(extra.exists())
 
     def test_an_older_python_is_refused(self):
-        for version, refused in ((3, 11, 3), True), ((3, 11, 4), False):
+        for version, refused in ((3, 13, 18), True), ((3, 14, 0), False):
             for program in ("install", "bench"):
                 with self.subTest(program, version=version):
                     code = f"import sys; sys.path[0] = {str(HERE)!r}; sys.version_info = {version}; import {program}"
                     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-                    self.assertEqual("needs Python 3.11.4 or later" in done.stderr, refused, done.stderr)
+                    self.assertEqual("needs Python 3.14 or later" in done.stderr, refused, done.stderr)
                     self.assertEqual(done.returncode, int(refused))
 
     def test_a_run_does_not_start_without_an_install(self):

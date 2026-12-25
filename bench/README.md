@@ -10,7 +10,7 @@ The results decide whether keepwake launches. The gate reports NO DATA when it c
 4. On Linux, run from a desktop session (GNOME or KDE). wakepy and the desktop part of keepwake need it.
 5. Commit your changes. The gate refuses a run from a tree with uncommitted changes in `crates/`, `bench/` or the Cargo files.
 
-Needs Python 3.11.4 or later, cargo and a C compiler. Linux also needs libsystemd. `install.py` lists the packages for caffeine-ng.
+Needs Python 3.14 or later, cargo and a C compiler. Linux also needs libsystemd. `install.py` lists the packages for caffeine-ng.
 
 ## Run
 

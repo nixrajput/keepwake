@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the benchmarks and keep every raw sample. Python 3.11.4+, standard library only.
+"""Run the benchmarks and keep every raw sample. Python 3.14+, standard library only.
 
   python3 bench/install.py TOOLS_DIR
   python3 bench/bench.py cli  --tools TOOLS_DIR

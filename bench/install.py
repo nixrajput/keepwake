@@ -22,8 +22,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-if sys.version_info < (3, 11, 4):  # the first 3.11 with the `filter` of tarfile
-    sys.exit(f"bench: needs Python 3.11.4 or later, this is {platform.python_version()}.")
+if sys.version_info < (3, 14):  # the oldest version that still gets bug fixes and that Ubuntu 26.04 has
+    sys.exit(f"bench: needs Python 3.14 or later, this is {platform.python_version()}.")
 
 PINS = json.loads((Path(__file__).parent / "versions.json").read_text())
 OS = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[platform.system()]
