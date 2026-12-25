@@ -78,11 +78,11 @@ jobs:
       - name: Check the token of the Scoop bucket
         env:
           TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
-        run: bash release/check-token.sh nixrajput/scoop-keepwake
+        run: bash release/check-token.sh nixrajput/scoop-bucket
       - name: Check the token of the apt repository
         env:
           TOKEN: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
-        run: bash release/check-token.sh nixrajput/apt-keepwake
+        run: bash release/check-token.sh nixrajput/apt
       - name: Check the private key of the apt repository
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
@@ -402,7 +402,10 @@ jobs:
         run: |
           notes=package-manifests/release-notes.md
           printf '\nSigned with the key [%s](https://github.com/%s/blob/%s/%s).\n' "$KEY" "$GH_REPO" "$TAG" "$KEY" >> "$notes"
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" files/*
+          # The README links to the latest release.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          latest=$(bash release/is-latest.sh "$TAG" <<< "$published")
+          gh release create "$TAG" --latest="$latest" --verify-tag --title "$TAG" --notes-file "$notes" files/*
 
   # Other tools share this tap. So the job adds its own file only and never forces a push. If the
   # push is refused, run the job again: it takes the new state of the tap.
@@ -442,6 +445,8 @@ jobs:
           git commit -m "chore: update keepwake to $TAG"
           git push
 
+  # Other tools share this bucket too. The file must be in its root: if the repo has a folder `bucket`,
+  # Scoop reads only that folder, and the other tools vanish.
   scoop:
     needs: [verify, package, release]
     runs-on: ubuntu-latest
@@ -455,7 +460,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nixrajput/scoop-keepwake
+          repository: nixrajput/scoop-bucket
           token: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
           path: bucket
@@ -468,13 +473,12 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          bash release/check-newer.sh bucket/bucket/keepwake.json "$TAG"
-          mkdir -p bucket/bucket
-          mv package-manifests/keepwake.json bucket/bucket/
+          bash release/check-newer.sh bucket/keepwake.json "$TAG"
+          mv package-manifests/keepwake.json bucket/
           cd bucket
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/keepwake.json
+          git add keepwake.json
           git commit -m "chore: update keepwake to $TAG"
           git push
 
@@ -492,7 +496,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nixrajput/apt-keepwake
+          repository: nixrajput/apt
           ref: master
           token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
@@ -510,11 +514,11 @@ jobs:
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: bash release/apt-repo.sh apt site files/keepwake_amd64.deb files/keepwake_arm64.deb
-      # A second run for the same tag also makes a commit, because the index has a new date.
       - name: Publish the repository
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          [ -e site ] || exit 0 # no package changed
           git -C apt config user.name "github-actions[bot]"
           git -C apt config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C apt --work-tree="$PWD/site" add --all

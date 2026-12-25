@@ -44,10 +44,10 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 1. Make the first signing key, as below. Commit the public key.
 2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
-4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-keepwake` and `nixrajput/apt-keepwake`, public, each with a README. The last one needs the branch `master` and GitHub Pages:
+4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-bucket` and `nixrajput/apt`, public, each with a README. All tools of nixrajput share them. The last one needs the branch `master` and GitHub Pages:
 
    ```sh
-   gh api -X POST repos/nixrajput/apt-keepwake/pages -f "source[branch]=master" -f "source[path]=/"
+   gh api -X POST repos/nixrajput/apt/pages -f "source[branch]=master" -f "source[path]=/"
    ```
 
 5. Create the environments `release-signing`, `github-release`, `release-packages` and `crates-io`. For each one:
@@ -65,16 +65,16 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 | Token | Exact permission | Longest life | Where |
 | --- | --- | --- | --- |
 | `HOMEBREW_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/homebrew-tap`, "Contents: read and write" | 90 days | environment `release-packages` |
-| `SCOOP_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/scoop-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
-| `APT_REPO_GITHUB_TOKEN` | fine-grained, only `nixrajput/apt-keepwake`, "Contents: read and write" | 90 days | environment `release-packages` |
+| `SCOOP_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/scoop-bucket`, "Contents: read and write" | 90 days | environment `release-packages` |
+| `APT_REPO_GITHUB_TOKEN` | fine-grained, only `nixrajput/apt`, "Contents: read and write" | 90 days | environment `release-packages` |
 | `GITHUB_TOKEN` | each job in `release.yml` names its own rights | one job | GitHub makes it |
 | crates.io | trusted publishing, nothing is stored | 30 minutes | crates.io makes it |
 
 GitHub adds "Metadata: read" to each fine-grained token. Give nothing else.
 
-`nixrajput/homebrew-tap` holds the packages of several tools. So `HOMEBREW_TAP_GITHUB_TOKEN` can change the package of each of them, not only of keepwake. If it is stolen, check every file in the tap.
+All tools of nixrajput share the tap, the Scoop bucket and the apt repository. So each of the three tokens can change the packages of every tool in its repo, not only of keepwake. If one is stolen, check every file in that repo.
 
-The job `homebrew` changes only `Formula/keepwake.rb`. If another tool changes the tap at the same moment, GitHub refuses the push and the job fails. It never forces a push. Run the failed job again: it then starts from the new state of the tap. If a newer release is already in the tap or the Scoop bucket, the job of an older release stops and changes nothing.
+The job `homebrew` changes only `Formula/keepwake.rb`, and the job `scoop` only `keepwake.json` in the root of the bucket. Never make a folder `bucket` in that repo: Scoop then reads only that folder, and the other tools vanish. If another tool changes the same repo at the same moment, GitHub refuses the push and the job fails. A job never forces a push. Run the failed job again: it then starts from the new state of the repo. If a newer release is already in the tap or the Scoop bucket, the job of an older release stops and changes nothing.
 
 The job `tokens` runs before anything is published. It fails if a token is missing, expired, valid for more than 90 days, not fine-grained, or not able to push. It warns in the last 14 days.
 
@@ -88,20 +88,24 @@ To replace a token:
 
 The normal login of `gh` has the `repo` scope. A thief who has that token can approve a release job, so the thief can sign. Use a fine-grained token every day, and the full login only for the setup.
 
-1. Make a fine-grained token: only `nixrajput/keepwake`, 90 days or less, with "Contents", "Issues" and "Pull requests" as read and write, and "Actions" and "Commit statuses" as read. Do not give it "Administration", "Deployments", "Environments", "Secrets" or "Workflows".
+1. Make a fine-grained token: only `nixrajput/keepwake`, 90 days or less, with "Contents", "Issues" and "Pull requests" as read and write, and "Actions" and "Commit statuses" as read. Save it in a password manager, because step 5 needs it again. Do not give it "Administration", "Deployments", "Environments", "Secrets" or "Workflows".
 2. Run `gh auth logout`, then `gh auth login --with-token`, paste the token and press Ctrl+D. `gh` then keeps it in the keychain.
 3. Approve releases in the browser. That needs no token.
-4. For the setup, log in to a separate folder, and log out after it:
+4. For the setup, log in with the browser:
 
    ```sh
-   export GH_CONFIG_DIR="$(mktemp -d)"
    gh auth login --web
-   # the setup commands
-   gh auth logout
-   unset GH_CONFIG_DIR
    ```
 
-   A logout does not end the token. Revoke "GitHub CLI" at <https://github.com/settings/applications>. This also ends every other login of `gh` that uses the browser.
+   This replaces the narrow token in the keychain, also if you set `GH_CONFIG_DIR` to another folder. The keychain has one entry for each account.
+5. After the setup, log out and log in with the narrow token again. Paste it and press Ctrl+D:
+
+   ```sh
+   gh auth logout
+   gh auth login --with-token
+   ```
+
+   A logout only deletes the token on this computer. It does not end the token of the browser login. Revoke "GitHub CLI" at <https://github.com/settings/applications>. This also ends every other login of `gh` that uses the browser.
 
 With the narrow token, `gh` can no longer:
 
@@ -206,26 +210,28 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 ## The apt repository
 
-<https://nixrajput.github.io/apt-keepwake> is the GitHub Pages site of `nixrajput/apt-keepwake`. The job `apt` runs `release/apt-repo.sh`. It adds the two signed packages of the release, makes a new index, signs it and replaces the content of the repo. `release/test-apt.sh` tests the script in CI.
+<https://nixrajput.github.io/apt> is the GitHub Pages site of `nixrajput/apt`. The job `apt` runs `release/apt-repo.sh`. It adds the two signed packages of the release, makes a new index, signs it and replaces the content of the repo. `release/test-apt.sh` tests the script in CI.
 
 - **Size of the site:** the 5 newest versions stay, about 45 MB. Older ones are on the release page.
-- **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt-keepwake --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
-- **The job runs twice:** the packages stay the same. The index gets a new date, so there is one more commit. This does no harm.
+- **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
+- **The job runs twice, or runs for an older release that is already there:** no package changes, so the job leaves the site as it is and makes no commit.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
-- **Somebody changed the index or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it.
+- **Somebody changed the index or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. It does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. So look at the last commits of the repo before you approve the job.
   1. Unless you changed it yourself, treat `APT_REPO_GITHUB_TOKEN` as stolen. Delete it and make a new one, as in [Tokens](#tokens).
-  2. Revert the commits in `nixrajput/apt-keepwake` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
+  2. Revert the commits in `nixrajput/apt` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
   3. Run the failed job again.
 - **Caches:** GitHub Pages can serve the old index for about 10 minutes. The index files of the last version stay under their hash, so an old index still works.
 - **No `Valid-Until`:** apt could then refuse an old index that somebody serves again. But the index would need a new signature every few days, so a job would have to use the key without your approval. That is the greater risk. [security.md](security.md#with-apt) names what remains.
+
+**Before another tool joins:** the repository holds only keepwake now, and the job replaces the whole content. `release/apt-repo.sh` accepts only packages with the name `keepwake`, and `KEEP_VERSIONS` counts the versions of all packages together. Both must then work for each package. Decide who signs: each tool gets the same private key, or one workflow signs for all of them. If two tools release at the same time, GitHub refuses the second push, and that job must run again.
 
 ### Start the apt repository again
 
 Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user.
 
 ```sh
-git clone https://github.com/nixrajput/apt-keepwake.git
-cd apt-keepwake
+git clone https://github.com/nixrajput/apt.git nixrajput-apt
+cd nixrajput-apt
 git rm -r --quiet dists pool
 git commit -m "chore: start the repository again"
 git push
@@ -282,5 +288,8 @@ winget has no job. Do this by hand after each release, on Windows:
    - Installer type: `zip`, with the nested type `portable`.
    - Nested files: `keepwake.exe` with the alias `keepwake`, and `keepwake-tray.exe` with the alias `keepwake-tray`.
 3. For a later release, run `wingetcreate update nixrajput.keepwake --version X.Y.Z --urls <URL>`.
-4. Test the manifest with `winget install --manifest <folder>`.
+4. Test the manifest:
+   - Once per computer, run `winget settings --enable LocalManifestFiles` in a terminal with administrator rights. Without it, winget refuses a local manifest.
+   - Run `winget install --manifest <folder>`.
+   - To turn the setting off again, run `winget settings --disable LocalManifestFiles`.
 5. Submit it with `wingetcreate submit <folder>`. This opens a pull request in `microsoft/winget-pkgs`.

@@ -18,7 +18,7 @@ GNUPGHOME=$(mktemp -d)
 export GNUPGHOME
 trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
 # Ed25519, because apt accepts it on every system that keepwake supports. It also needs no choice of a size.
-gpg --batch --quiet --passphrase '' --quick-generate-key 'keepwake apt repository' ed25519 sign 2y
+gpg --batch --quiet --passphrase '' --quick-generate-key 'nixrajput apt repository' ed25519 sign 2y
 private=$(gpg --batch --armor --export-secret-keys)
 public=$(gpg --batch --armor --export)
 [[ $private == *"PRIVATE KEY BLOCK"* && $public == *"PUBLIC KEY BLOCK"* ]] || fail "gpg exported no key."

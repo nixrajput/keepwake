@@ -90,4 +90,13 @@ done
 newer missing v1.0.0 || { echo "FAILED: a missing file is refused." >&2 && exit 1; }
 echo nothing >empty
 ! newer empty v1.0.0 || { echo "FAILED: a file without a version is taken." >&2 && exit 1; }
+# $1 is the tag, $2 the expected answer, the rest are the published tags.
+latest() {
+    local found
+    found=$(printf '%s\n' "${@:3}" | bash "$here/is-latest.sh" "$1")
+    [ "$found" = "$2" ] || { echo "FAILED: is-latest.sh prints $found for $1 after '${*:3}'." >&2 && exit 1; }
+}
+latest v1.0.0 true
+latest v1.10.0 true v1.9.0 v1.2.0
+latest v1.9.1 false v1.10.0 v1.9.0
 echo "An old release cannot replace a newer one."

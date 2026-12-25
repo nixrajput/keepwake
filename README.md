@@ -107,13 +107,13 @@ keepwake start 2h --lid
 brew install nixrajput/tap/keepwake
 ```
 
-**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of keepwake. This needs `curl` (`sudo apt-get install curl`):
+**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of nixrajput. This needs `curl` (`sudo apt-get install curl`):
 
 ```sh
 sudo install -d -m 755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/keepwake.asc https://raw.githubusercontent.com/nixrajput/keepwake/main/release/apt-key.asc
-sudo chmod 644 /etc/apt/keyrings/keepwake.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/keepwake.asc] https://nixrajput.github.io/apt-keepwake stable main" | sudo tee /etc/apt/sources.list.d/keepwake.list
+sudo curl -fsSLo /etc/apt/keyrings/nixrajput.asc https://raw.githubusercontent.com/nixrajput/keepwake/main/release/apt-key.asc
+sudo chmod 644 /etc/apt/keyrings/nixrajput.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nixrajput.asc] https://nixrajput.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/nixrajput.list
 sudo apt-get update
 sudo apt-get install keepwake
 ```
@@ -131,8 +131,8 @@ sudo apt-get install "./$file"
 **Windows**, with [Scoop](https://scoop.sh). Scoop needs Git to add a bucket:
 
 ```powershell
-scoop bucket add keepwake https://github.com/nixrajput/scoop-keepwake
-scoop install keepwake
+scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
+scoop install nixrajput/keepwake
 ```
 
 **Without a package manager**, a script puts both programs in `~/.local/bin`. On macOS and Linux:
@@ -168,7 +168,7 @@ First run `keepwake stop` and select "Quit" in the tray menu, so that nothing of
 | Installed with | Update | Remove |
 | --- | --- | --- |
 | Homebrew | `brew upgrade keepwake` | `brew uninstall keepwake` |
-| apt repository | `sudo apt-get update`, then `sudo apt-get install keepwake` | `sudo apt-get remove keepwake`, then `sudo rm /etc/apt/sources.list.d/keepwake.list /etc/apt/keyrings/keepwake.asc` |
+| apt repository | `sudo apt-get update`, then `sudo apt-get install keepwake` | `sudo apt-get remove keepwake`. If you have no other tool from this repository, also run `sudo rm /etc/apt/sources.list.d/nixrajput.list /etc/apt/keyrings/nixrajput.asc` |
 | `.deb` file | Run the install commands again. | `sudo apt-get remove keepwake` |
 | Scoop | `scoop update keepwake` | `scoop uninstall keepwake` |
 | Script | Run the script again. | Delete `keepwake` and `keepwake-tray` from `~/.local/bin`. |
@@ -288,7 +288,7 @@ Options of `start`:
 
 ## Shell completions
 
-`keepwake completions <shell>` prints a script. `keepwake` must be on your `PATH`. The `.deb` package installs the completions for bash, zsh and fish, so skip this step for these.
+`keepwake completions <shell>` prints a script. `keepwake` must be on your `PATH`. The `.deb` package also installs the completions. fish loads them by itself. bash loads them only if the package `bash-completion` is installed and active, and zsh only if your `~/.zshrc` runs `compinit`. Otherwise, use the table.
 
 | Shell | How to load it |
 | --- | --- |
