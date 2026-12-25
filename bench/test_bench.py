@@ -483,7 +483,10 @@ class MainTest(unittest.TestCase):
         self.assertEqual((order, meta["commit"]), (["head", "build", "head"], "abc"))
 
     def test_a_binary_that_changes_during_the_run_does_not_complete(self):
-        self.assertNotIn("complete", self.run_main(during=lambda: self.binary.write_text("two")))
+        with self.assertRaisesRegex(SystemExit, "a binary changed during the run"):
+            self.run_main(during=lambda: self.binary.write_text("two"))
+        [out] = self.root.glob("out-*")
+        self.assertNotIn("complete", gate.Run(out).meta)
 
 
 @unittest.skipUnless(POSIX, "the archive is the one for macOS and Linux")

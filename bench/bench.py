@@ -882,7 +882,7 @@ def main():
             if {name: sha256(path) for name, path in binaries.items()} == hashes:
                 out.meta("complete", 1)
             else:
-                print("error: a binary changed during the run. Run it again.", file=sys.stderr)
+                sys.exit("error: a binary changed during the run. Run it again.")
     finally:
         shutil.rmtree(home, ignore_errors=True)
     print(out.folder)
