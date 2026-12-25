@@ -81,7 +81,7 @@ done
 # DoByHash also stores each index file under its hash. So an old InRelease in a cache never meets
 # a new Packages file, which apt reports as "Hash Sum mismatch".
 release=$(apt-ftparchive "${hashes[@]}" -o APT::FTPArchive::DoByHash=true \
-    -o APT::FTPArchive::Release::Origin=keepwake -o APT::FTPArchive::Release::Label=keepwake \
+    -o APT::FTPArchive::Release::Origin=nixrajput -o APT::FTPArchive::Release::Label=nixrajput \
     -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
     -o APT::FTPArchive::Release::Components=main -o "APT::FTPArchive::Release::Architectures=amd64 arm64" \
     release dists/stable)
@@ -99,7 +99,7 @@ verify Release.gpg Release
 cd ../..
 touch .nojekyll # GitHub Pages then serves the files as they are
 cat >README.md <<'END'
-# apt repository of keepwake
+# apt repository of nixrajput
 
 The release workflow of [keepwake](https://github.com/nixrajput/keepwake) makes every file here. Do not change them by hand: the next release would stop.
 [How to install keepwake](https://github.com/nixrajput/keepwake#install). Take the key only from there, never from this repo.

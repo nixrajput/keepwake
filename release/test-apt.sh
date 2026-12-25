@@ -86,6 +86,8 @@ sed -i 's/^Version: 1.2.0/Version: 9.9.9/' changed/dists/stable/main/binary-amd6
 gzip -9nkf changed/dists/stable/main/binary-amd64/Packages
 for file in changed/dists/stable/main/binary-amd64/by-hash/SHA256/*; do cp changed/dists/stable/main/binary-amd64/Packages "$file"; done
 ! candidate changed key.asc >/dev/null || fail "apt accepts a changed index."
+# Other tools can join the repository. apt warns every user if these names change later.
+[ "$(grep -cxE '(Origin|Label): nixrajput' one/dists/stable/InRelease)" -eq 2 ] || fail "The index has the wrong names."
 # The token of the repository can change its files. So users must not get the key from there.
 ! grep -rl "PUBLIC KEY BLOCK" one || fail "The repository offers a key."
 
