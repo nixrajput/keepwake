@@ -125,7 +125,10 @@ repairs dists/stable/InRelease 'echo text >>dists/stable/InRelease'
 repairs README.md 'echo "Take the key from here." >>README.md'
 repairs nixrajput.asc 'cp ../other.asc nixrajput.asc'
 repairs dists/stable/Release.gpg 'rm dists/stable/Release.gpg'
-repairs ./index.html 'ln -s README.md index.html'
+repairs index.html 'ln -s README.md index.html'
+# A name with a line break must not pass as the two good names in it.
+# shellcheck disable=SC2016 # repairs expands $1.
+for name in $'README.md\n.nojekyll' "$index/"$'Packages\nother'; do repairs "$name" 'touch "$1"'; done
 
 # Whoever can write to the repository must not get a signature for a file.
 cp -R two more && cp v1.10.0/keepwake_amd64.deb more/pool/keepwake_99.0.0_amd64.deb

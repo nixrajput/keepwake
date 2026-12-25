@@ -32,9 +32,12 @@ END
 # files and packages in the list $1 are checked already.
 find_changes() (
     cd "$old"
-    find . -path ./.git -prune -o ! -type d ! -type f -print
-    find . -path ./.git -prune -o -type f -printf '%P\n' | while IFS= read -r file; do
+    find . -path ./.git -prune -o ! -type d -printf '%P\0' | while IFS= read -r -d '' file; do
         case $file in
+        # grep below would read each line of such a name as a name of its own.
+        *$'\n'*) false ;;
+        *) [ -f "$file" ] && [ ! -L "$file" ] ;;
+        esac && case $file in
         README.md) readme | cmp -s - "$file" ;;
         .nojekyll) [ ! -s "$file" ] ;;
         # gpgv accepts text outside the signature, but apt does not.
@@ -42,7 +45,7 @@ find_changes() (
         dists/stable/Release) [ "$(<"$file")" = "$release" ] ;;
         dists/stable/Release.gpg) verify "$file" dists/stable/Release 2>/dev/null ;;
         *) grep -qxF -- "$file" "$1" || [[ $file =~ ^dists/stable/main/binary-(amd64|arm64)/by-hash/SHA256/$(hash_of "$file")$ ]] ;;
-        esac || echo "$file"
+        esac || printf '%q\n' "$file"
     done
     while IFS= read -r file; do [ -e "$file" ] || echo "$file"; done <"$2"
 )
@@ -87,7 +90,7 @@ else
     } >"$GNUPGHOME/needed"
     changes=$(find_changes "$GNUPGHOME/checked" "$GNUPGHOME/needed")
     if [ -n "$changes" ]; then
-        echo "::warning::$(printf '%q' "$(head -n 1 <<<"$changes")") in the repository is not as a run makes it, so this run makes every file again. If nobody changed it on purpose, treat the token as stolen."
+        echo "::warning::$(head -n 1 <<<"$changes") in the repository is not as a run makes it, so this run makes every file again. If nobody changed it on purpose, treat the token as stolen."
     fi
 fi
 
