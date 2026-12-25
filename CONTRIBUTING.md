@@ -60,6 +60,13 @@ bash release/test-version.sh
 bash release/test-sign.sh
 ```
 
+These two need Debian or Ubuntu, with a C compiler, `apt-utils` and `gpg`:
+
+```sh
+bash release/test-deb.sh
+bash release/test-apt.sh
+```
+
 To catch a compile error for another system before you push:
 
 ```sh
