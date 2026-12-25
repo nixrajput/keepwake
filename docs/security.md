@@ -78,9 +78,10 @@ You need OpenSSL 3.5 or newer. **The `openssl` of macOS cannot do this.** It is 
 
    ```sh
    file=keepwake-aarch64-apple-darwin.tar.xz
-   grep "  $file\$" SHA512SUMS | shasum -a 512 --check -    # macOS
-   grep "  $file\$" SHA512SUMS | sha512sum --check -        # Linux
+   grep "  $file\$" SHA512SUMS | shasum -a 512 --check -
    ```
+
+   On Linux, use `sha512sum` in place of `shasum -a 512`.
 
    On Windows, compare the result of `Get-FileHash -Algorithm SHA512 <file>` with the line in `SHA512SUMS`.
 

@@ -88,11 +88,11 @@ systemd-inhibit --what=sleep:idle sleep 2h
 powercfg /change standby-timeout-ac 0
 ```
 
-With keepwake, the command is the same on all three, and the session ends:
+With keepwake, the command is the same on all three, and the session ends. The second command also works with the lid closed, within the [limits](#lid-closed):
 
 ```sh
 keepwake start 2h
-keepwake start 2h --lid    # also with the lid closed, see the limits
+keepwake start 2h --lid
 ```
 
 ## Quick start
@@ -198,10 +198,10 @@ cargo build --release --locked
 
 The two programs are then in `target/release`. Keep them in the same folder, because each one starts the other.
 
-Your terminal does not find them there yet. Run this in the folder `keepwake`. It applies to this terminal only:
+Your terminal does not find them there yet. Run this in the folder `keepwake`. It applies to this terminal only. On macOS and Linux:
 
 ```sh
-export PATH="$PWD/target/release:$PATH"            # macOS and Linux
+export PATH="$PWD/target/release:$PATH"
 ```
 
 ```powershell
@@ -210,19 +210,26 @@ $env:Path = "$PWD\target\release;$env:Path"        # Windows, in PowerShell
 
 ### Keep the computer awake
 
+This session runs in the background until 2 hours have passed:
+
 ```sh
-keepwake start 2h --background       # until 2 hours have passed
+keepwake start 2h --background
 keepwake status
 keepwake stop
 ```
 
-Other ways to start. One session runs at a time, so end one before you start the next:
+One session runs at a time, so end one before you start the next. Without `--background`, the session keeps the terminal, and Ctrl+C ends it earlier:
 
 ```sh
-keepwake start 2h                    # keeps the terminal, Ctrl+C ends it earlier
+keepwake start 2h
 keepwake start --until 6:30pm --display
-keepwake start --while 4242          # until a process exits, put its id in place of 4242
 keepwake start 8h --lid --background
+```
+
+To stay awake until a process exits, put its id in place of 4242:
+
+```sh
+keepwake start --while 4242
 ```
 
 ### Warnings of the system
@@ -345,6 +352,7 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 - `start`, `status` and `stop` find the same session from a desktop, SSH, cron, `su` and `sudo -u`. Its folder is `/var/tmp/keepwake-<user id>`. If another user made a folder with that name first, keepwake refuses to start and says so.
 - A session that runs with a private `/var/tmp`, such as a service with `PrivateTmp=yes` or a login with `pam_namespace`, is found only from inside that service or login.
 - keepwake also asks the desktop to stay awake. If no desktop service runs at the start, or the desktop drops the request, `status` says so in a `desktop:` line. Until the desktop has the request, it can put the computer to sleep or turn off the screen. keepwake asks again when the service starts, or within about a minute after the desktop session itself starts.
+- `--while <name>` does not find a program with a name of more than 15 characters if it was started through a link to a program with another name. Use the process id then.
 - `--display` needs a desktop that offers a screen saver or session service. Without one, `start` fails.
 - On Linux, the computer can still go to sleep during a session if you, or a program that runs as you, ask for it: systemd 255, for example, ignores keepwake's sleep lock for requests from the same user.
 - The tray menu can show that a session still runs up to a minute after it hangs, if the menu is open for more than 11 minutes, or if the desktop does not tell keepwake that the menu opened.
