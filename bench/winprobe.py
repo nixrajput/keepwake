@@ -3,7 +3,9 @@
 Windows names no holder to a normal user, so this reads the machine-wide execution state.
 It refuses to run when something else already keeps the system awake.
 """
+import contextlib
 import ctypes
+import os
 import signal
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import bench
 SYSTEM_EXECUTION_STATE = 16
 ES_SYSTEM_REQUIRED = 0x1
 ACTIVE_LIMIT_S = 10
+KILLED = 27511  # an exit code that no tool uses, so it proves that the kill ended the process
 
 
 def held():
@@ -23,6 +26,13 @@ def held():
     if status:
         sys.exit("error=power-state-unreadable")
     return bool(state.value & ES_SYSTEM_REQUIRED)
+
+
+def kill_leader(child):
+    """False if the process had already ended by itself. The open handle of `child` keeps its PID from being reused."""
+    with contextlib.suppress(PermissionError):  # what Windows answers for a process that has ended
+        os.kill(child.pid, KILLED)
+    return child.wait() == KILLED
 
 
 def run(mode, command):
@@ -44,8 +54,9 @@ def run(mode, command):
             print(f"active_ms={active_ms:.3f}")
             return 0
         others = set(bench.tree(child.pid)) - {child.pid}
-        child.kill()
-        child.wait()
+        if not kill_leader(child):
+            print("error=exited-early")
+            return 1
         killed = time.perf_counter()
         leaked = not bench.wait_until(lambda: not held(), bench.RELEASE_LIMIT_S)
         release_ms = (time.perf_counter() - killed) * 1000
