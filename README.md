@@ -288,7 +288,7 @@ Options of `start`:
 
 ## Shell completions
 
-`keepwake completions <shell>` prints a script. `keepwake` must be on your `PATH`. The `.deb` package installs the completions for bash, zsh and fish, so skip this step for these.
+`keepwake completions <shell>` prints a script. `keepwake` must be on your `PATH`. The `.deb` package also installs the completions. fish loads them by itself. bash loads them only if the package `bash-completion` is installed and active, and zsh only if your `~/.zshrc` runs `compinit`. Otherwise, use the table.
 
 | Shell | How to load it |
 | --- | --- |
