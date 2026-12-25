@@ -13,29 +13,29 @@ Install the [prerequisites](README.md#prerequisites). `rust-toolchain.toml` sele
 ```sh
 git clone https://github.com/nixrajput/keepwake.git
 cd keepwake
-git config core.hooksPath .githooks    # refuses a push to main and runs the checks before each push
-git config commit.template .gitmessage # once per clone
+git config core.hooksPath .githooks
+git config commit.template .gitmessage
 cargo test
 ```
 
-To bypass the hook in an emergency, use `git push --no-verify`.
+Run the two `git config` commands once per clone. The first one adds a hook that refuses a push to `main` and runs the checks before each push. To bypass the hook in an emergency, use `git push --no-verify`.
 
 ## The checks
 
-Every one of these must pass before a PR can merge. CI runs them on macOS, Linux and Windows, and `cargo deny` on Linux:
+Every one of these must pass before a PR can merge. CI runs them on macOS, Linux and Windows, and `cargo deny` on Linux. To install it, run `cargo install cargo-deny --version 0.22.3 --locked`:
 
 ```sh
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-cargo deny check   # cargo install cargo-deny --version 0.22.3 --locked
+cargo deny check
 ```
 
-Every icon file comes from `assets/logo.svg` and the drawing in `assets/make.py`. If you change one of them, make the files again. You need Python, `rsvg-convert` and ImageMagick. CI fails if a file is out of date:
+Every icon file comes from `assets/logo.svg` and the drawing in `assets/make.py`. If you change one of them, make the files again. You need Python, `rsvg-convert` and ImageMagick. CI fails if a file is out of date. The second command only checks the files, and it needs only Python:
 
 ```sh
 python3 assets/make.py
-python3 assets/make.py --check   # needs only Python
+python3 assets/make.py --check
 ```
 
 One macOS test opens a real window for about 2 seconds, so `cargo test` leaves it out and CI runs it by name. To run it yourself:
