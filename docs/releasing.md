@@ -105,7 +105,7 @@ The normal login of `gh` has the `repo` scope. A thief who has that token can ap
    gh auth login --with-token
    ```
 
-   A logout only deletes the token on this computer. It does not end the token of the browser login. Revoke "GitHub CLI" at <https://github.com/settings/applications>. This also ends every other login of `gh` that uses the browser.
+   With `gh` 2.106.0 or newer, the logout also ends the token of the browser login. If it cannot confirm that, it reports an error and keeps the token, so run it again. With an older version, revoke "GitHub CLI" at <https://github.com/settings/applications>. That ends every browser login of `gh`, on every computer.
 
 With the narrow token, `gh` can no longer:
 
@@ -214,9 +214,9 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 - **Size of the site:** the 5 newest versions stay, about 45 MB. Older ones are on the release page.
 - **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
-- **The job runs twice, or runs for an older release that is already there:** no package changes, so the job leaves the site as it is and makes no commit.
+- **The job runs twice, or runs for an older release that is already there:** no package changes, so the job leaves the site as it is and makes no commit. If another file is wrong, it makes the site again, as below.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
-- **Somebody changed the index or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. It does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. So look at the last commits of the repo before you approve the job.
+- **Somebody changed the signed text of `InRelease`, a `Packages` file or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. If any other file is changed, missing or too much, for example `Release` or `Release.gpg`, the job makes every file again and names the first such file in a warning. It does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. So look at the last commits of the repo before you approve the job.
   1. Unless you changed it yourself, treat `APT_REPO_GITHUB_TOKEN` as stolen. Delete it and make a new one, as in [Tokens](#tokens).
   2. Revert the commits in `nixrajput/apt` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
   3. Run the failed job again.
