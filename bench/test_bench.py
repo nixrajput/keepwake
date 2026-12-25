@@ -573,9 +573,9 @@ class FakeKernel32:
     """Records the calls. `own` holds the PIDs that are in the job, `ended` the ones that have exited, and
     `errors` the Windows error of each PID that does not open."""
 
-    def __init__(self, own=(), refuses="", ended=(), errors=()):
+    def __init__(self, own=(), refuses="", ended=(), errors=(), failed=()):
         self.calls, self.own, self.refuses = [], own, refuses
-        self.ended, self.errors, self.error = ended, dict(errors), 0
+        self.ended, self.errors, self.error, self.failed = ended, dict(errors), 0, failed
 
     def __getattr__(self, name):
         def call(*args):
@@ -583,7 +583,7 @@ class FakeKernel32:
             if name == "IsProcessInJob":
                 args[2]._obj.value = args[0].value in self.own
             if name == "WaitForSingleObject":
-                return 0 if args[0].value in self.ended else 258
+                return -1 if args[0].value in self.failed else 0 if args[0].value in self.ended else 258
             if name == "OpenProcess" and args[2] in self.errors:
                 self.error = self.errors[args[2]]
                 return 0
@@ -652,6 +652,11 @@ class StillRunningTest(unittest.TestCase):
         self.assertEqual(found, {41})
         self.assertEqual({a[:2] for a in api.named("OpenProcess")}, {(0x100000, 0)})
         self.assertEqual(sorted(a[0].value for a in api.named("CloseHandle")), [41, 42])
+
+    def test_a_failed_wait_counts_as_running(self):
+        found, api = self.still_running({45}, failed={45})
+        self.assertEqual(found, {45})
+        self.assertEqual([a[0].value for a in api.named("CloseHandle")], [45])
 
     def test_only_a_pid_that_windows_does_not_know_is_gone(self):
         found, api = self.still_running({43, 44}, errors={43: 87, 44: 5})

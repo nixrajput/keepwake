@@ -56,7 +56,9 @@ JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 9, 0
 PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION = 0x1, 0x1000
 SYNCHRONIZE = 0x00100000
 # From winerror.h.
-ERROR_INVALID_PARAMETER, WAIT_TIMEOUT = 87, 258
+ERROR_INVALID_PARAMETER = 87
+# From winbase.h.
+WAIT_OBJECT_0 = 0
 
 # What `probe held` answers, a bit mask. The same bits as in probe.c. Windows has only bit 1.
 SYSTEM_SLEEP, MAC_OTHER = 1, 2
@@ -316,7 +318,7 @@ def still_running(pids):
             if ctypes.get_last_error() != ERROR_INVALID_PARAMETER:  # an unreadable process may be an orphan
                 found.add(pid)
             continue
-        if api.WaitForSingleObject(process, 0) == WAIT_TIMEOUT:
+        if api.WaitForSingleObject(process, 0) != WAIT_OBJECT_0:
             found.add(pid)
         api.CloseHandle(process)
     return found
