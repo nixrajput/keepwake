@@ -60,7 +60,7 @@ def run(mode, command):
         killed = time.perf_counter()
         leaked = not bench.wait_until(lambda: not held(), bench.RELEASE_LIMIT_S)
         release_ms = (time.perf_counter() - killed) * 1000
-        orphans = not bench.wait_until(lambda: not others & {p for p, _ in bench.processes()}, bench.EXIT_LIMIT_S)
+        orphans = not bench.wait_until(lambda: not bench.still_running(others), bench.EXIT_LIMIT_S)
         print(f"active_ms={active_ms:.3f} leaked={int(leaked)} release_ms={release_ms:.1f} orphans={int(orphans)}")
         return 0
     finally:

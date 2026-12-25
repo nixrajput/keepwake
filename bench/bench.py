@@ -54,6 +54,9 @@ STOP_SIGNALS = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIG
 # From winnt.h.
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 9, 0x2000
 PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION = 0x1, 0x1000
+SYNCHRONIZE = 0x00100000
+# From winerror.h.
+ERROR_INVALID_PARAMETER, WAIT_TIMEOUT = 87, 258
 
 # What `probe held` answers, a bit mask. The same bits as in probe.c. Windows has only bit 1.
 SYSTEM_SLEEP, MAC_OTHER = 1, 2
@@ -302,10 +305,27 @@ def wait_until(condition, limit_s):
     return False
 
 
+def still_running(pids):
+    """Which of `pids` still run on Windows. A child process would answer after a short time limit has ended."""
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.OpenProcess.restype = ctypes.c_void_p
+    found = set()
+    for pid in pids:
+        process = ctypes.c_void_p(api.OpenProcess(SYNCHRONIZE, 0, pid))
+        if not process:
+            if ctypes.get_last_error() != ERROR_INVALID_PARAMETER:  # an unreadable process may be an orphan
+                found.add(pid)
+            continue
+        if api.WaitForSingleObject(process, 0) == WAIT_TIMEOUT:
+            found.add(pid)
+        api.CloseHandle(process)
+    return found
+
+
 def group_alive(group, pids):
     """POSIX asks the process group. Windows has none to ask, so it looks for the known children."""
     if OS == "windows":
-        return bool(pids & {p for p, _ in processes()})
+        return bool(still_running(pids))
     try:
         os.killpg(group, 0)
     except ProcessLookupError:

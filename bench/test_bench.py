@@ -570,16 +570,23 @@ class InstallTest(unittest.TestCase):
 
 
 class FakeKernel32:
-    """Records the calls. `own` holds the PIDs that are in the job."""
+    """Records the calls. `own` holds the PIDs that are in the job, `ended` the ones that have exited, and
+    `errors` the Windows error of each PID that does not open."""
 
-    def __init__(self, own=(), refuses=""):
+    def __init__(self, own=(), refuses="", ended=(), errors=()):
         self.calls, self.own, self.refuses = [], own, refuses
+        self.ended, self.errors, self.error = ended, dict(errors), 0
 
     def __getattr__(self, name):
         def call(*args):
             self.calls.append((name, args))
             if name == "IsProcessInJob":
                 args[2]._obj.value = args[0].value in self.own
+            if name == "WaitForSingleObject":
+                return 0 if args[0].value in self.ended else 258
+            if name == "OpenProcess" and args[2] in self.errors:
+                self.error = self.errors[args[2]]
+                return 0
             return 0 if name == self.refuses else args[2] if name == "OpenProcess" else 7
         # The object of a function is the same for each use, as in ctypes.
         self.__dict__[name] = call
@@ -625,6 +632,37 @@ class JobTest(unittest.TestCase):
         api.refuses = "OpenProcess"
         with self.assertRaisesRegex(bench.Failed, "gone"):
             job.end(41)
+
+
+class StillRunningTest(unittest.TestCase):
+    """The Windows orphan check against the same stand-in."""
+
+    def still_running(self, pids, **options):
+        api = FakeKernel32(**options)
+        dll = mock.Mock(return_value=api)
+        with mock.patch.object(bench.ctypes, "WinDLL", dll, create=True), \
+                mock.patch.object(bench.ctypes, "get_last_error", lambda: api.error, create=True):
+            found = bench.still_running(pids)
+        dll.assert_called_once_with("kernel32", use_last_error=True)
+        self.assertEqual(api.OpenProcess.restype, bench.ctypes.c_void_p)
+        return found, api
+
+    def test_a_process_runs_until_its_handle_is_signalled(self):
+        found, api = self.still_running({41, 42}, ended={42})
+        self.assertEqual(found, {41})
+        self.assertEqual({a[:2] for a in api.named("OpenProcess")}, {(0x100000, 0)})
+        self.assertEqual(sorted(a[0].value for a in api.named("CloseHandle")), [41, 42])
+
+    def test_only_a_pid_that_windows_does_not_know_is_gone(self):
+        found, api = self.still_running({43, 44}, errors={43: 87, 44: 5})
+        self.assertEqual(found, {44})
+        self.assertEqual(api.named("CloseHandle"), [])
+
+    def test_the_windows_orphan_check_starts_no_process(self):
+        with mock.patch.object(bench, "OS", "windows"), \
+                mock.patch.object(bench.subprocess, "Popen", side_effect=AssertionError("a child process")), \
+                mock.patch.object(bench, "still_running", lambda pids: pids & {41}):
+            self.assertEqual([bench.group_alive(0, {41, 42}), bench.group_alive(0, {42})], [True, False])
 
 
 class BuildTest(unittest.TestCase):
@@ -722,6 +760,7 @@ class WindowsKillTest(unittest.TestCase):
                     pass
             return tree(pid)
         winprobe.bench.tree = look
+        winprobe.bench.still_running = lambda pids: pids & {p for p, _ in winprobe.bench.processes()}
         winprobe.main(["kill9", "0", *sys.argv[2:]])
         """)
 
