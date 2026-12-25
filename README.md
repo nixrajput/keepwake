@@ -152,6 +152,12 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/nixrajput/keepwake
 cargo install --locked keepwake keepwake-tray
 ```
 
+Or without a build, with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall). It downloads the finished programs of the release:
+
+```sh
+cargo binstall keepwake keepwake-tray
+```
+
 The files are for 64-bit processors: Intel, AMD and ARM on macOS and Linux, Intel and AMD on Windows. Your system may show [a warning](#warnings-of-the-system). You can [check a download](https://github.com/nixrajput/keepwake/blob/main/docs/security.md#verify-a-release) before you install it.
 
 ### Update and remove

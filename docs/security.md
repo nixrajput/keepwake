@@ -56,6 +56,8 @@ ML-DSA-65 is a signature standard (FIPS 204) that is designed to resist quantum 
 
 The installer scripts also compare a SHA-256 checksum. The PowerShell script always does it. The shell script skips it with a message if the system has no `sha256sum` command. That checksum comes from the same place as the script, so it finds a damaged download, not a false one.
 
+`cargo binstall` checks no signature and no checksum of the release archives.
+
 If you install a downloaded `.deb` file, `apt-get` checks no signature. Check the file first, as below. If you use the apt repository, apt checks [another signature](#with-apt).
 
 ### With the signature
