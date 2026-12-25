@@ -58,7 +58,18 @@ Do the settings of GitHub in the browser. Each `gh` command in this list, also b
    - Turn off "Allow administrators to bypass configured protection rules".
 6. Store the private key in `release-signing`, as below.
 7. Make the three package tokens, as in [Tokens](#tokens). Store them in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
-8. Publish both packages to crates.io by hand once. This needs a token of crates.io, not of GitHub. Run `cargo logout` after it, and delete the token at <https://crates.io/settings/tokens>. Then, for each package:
+8. Publish both packages to crates.io by hand once, during the first release. Wait until its job `release` has finished, and do this before you approve `crates`. Publish from the tag:
+
+   ```sh
+   git fetch --tags && git switch --detach vX.Y.Z
+   cargo login
+   cargo publish --locked -p keepwake -p keepwake-tray
+   cargo logout
+   ```
+
+   The job `crates` then finds both packages and publishes nothing. It does not compare their content. So if you published this version from another commit, make a new release with a higher version.
+
+   `cargo login` needs a token of crates.io, not of GitHub. Delete it after this step at <https://crates.io/settings/tokens>. Then, for each package:
    - Add a trusted publisher: this repo, workflow `release.yml`, environment `crates-io`.
    - Turn on "Require trusted publishing for all new versions".
 
@@ -212,7 +223,7 @@ Do this once a year, in month 10 or 11.
    git push origin vX.Y.Z
    ```
 
-5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
+5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you approve `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
 6. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
 
 WARNING: A version on crates.io is permanent. You can yank it, but you cannot replace it.
@@ -233,7 +244,7 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 - **Size of the repo:** git keeps every old package, so each release adds about 9 MB (4.4 MB for arm64, and amd64 counted as equal). GitHub recommends 1 GB at most for a Pages repo, which is about 110 releases. `gh api repos/nixrajput/apt --jq .size` prints the size in KB. At 800,000, start the history of the repo again by hand.
 - **The job runs twice, or runs for an older release that is already there:** no package changes, so the job leaves the site as it is and makes no commit. If another file is wrong, it makes the site again, as below.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
-- **Somebody changed the signed text of `InRelease`, a `Packages` file or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. If any other file is changed, missing or too much, for example `Release` or `Release.gpg`, the job makes every file again and names the first such file in a warning. It does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. It also does not notice if an index file of the version before is missing under its hash. Only a computer with a cached old index asks for that file, for about 10 minutes. A second run does not bring it back. Revert the commit that deleted it. So look at the last commits of the repo before you approve the job.
+- **Somebody changed the signed text of `InRelease`, a `Packages` file or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. If any other file is changed, missing or too much, for example `Release` or `Release.gpg`, the job makes every file again and names the first such file in a warning. One extra file gives no warning: a file in a folder `by-hash/SHA256` whose name is its own SHA-256. It stays until a release adds a package. The signed index does not name it, so apt does not ask for it. The job also does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. It also does not notice if an index file of the version before is missing under its hash. Only a computer with a cached old index asks for that file, for about 10 minutes. A second run does not bring it back. Revert the commit that deleted it. So look at the last commits of the repo before you approve the job.
   1. Unless you changed it yourself, treat `APT_REPO_GITHUB_TOKEN` as stolen. Delete it and make a new one, as in [Tokens](#tokens).
   2. Revert the commits in `nixrajput/apt` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
   3. Run the failed job again.
@@ -244,7 +255,7 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 ### Start the apt repository again
 
-Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user. The commands use your SSH key, so they work with each login of `gh`.
+Do this only after a change of the key, or if you do not trust the files in the repo. The next run of the job `apt` then makes a repository with its own version only. Until then, `apt-get update` fails for every user. After that run, GitHub Pages can serve the old index for about 10 more minutes. It names files that are gone, so `apt-get update` or `apt-get install` can still fail. Users then wait and run `apt-get update` again. Do not bring old files back for this. The commands use your SSH key, so they work with each login of `gh`.
 
 ```sh
 git clone git@github.com:nixrajput/apt.git nixrajput-apt
