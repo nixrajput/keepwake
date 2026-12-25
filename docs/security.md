@@ -56,6 +56,8 @@ ML-DSA-65 is a signature standard (FIPS 204) that is designed to resist quantum 
 
 The installer scripts also compare a SHA-256 checksum. The PowerShell script always does it. The shell script skips it with a message if the system has no `sha256sum` command. That checksum comes from the same place as the script, so it finds a damaged download, not a false one.
 
+If you install a downloaded `.deb` file, `apt-get` checks no signature. Check the file first, as below.
+
 ### With the signature
 
 You need OpenSSL 3.5 or newer. **The `openssl` of macOS cannot do this.** It is LibreSSL and does not know ML-DSA. On macOS, run `brew install openssl@3.5` and use `$(brew --prefix openssl@3.5)/bin/openssl`.
@@ -104,4 +106,4 @@ gh attestation verify <file> --repo nixrajput/keepwake \
 
 Each release has a list of all dependencies of both programs: `keepwake-vX.Y.Z.cdx.json` and `keepwake-tray-vX.Y.Z.cdx.json`, in the CycloneDX format. CI checks the dependencies for known vulnerabilities with `cargo deny`.
 
-Each archive holds the licence texts of the libraries and fonts in its programs: `THIRD-PARTY-LICENSES.txt`, and `RUST-LIBRARY-LICENSES.html` for the Rust standard library.
+Each archive holds the licence texts of the libraries and fonts in its programs: `THIRD-PARTY-LICENSES.txt`, and `RUST-LIBRARY-LICENSES.html` for the Rust standard library. The Debian package has them in `/usr/share/doc/keepwake`.

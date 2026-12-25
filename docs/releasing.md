@@ -185,6 +185,14 @@ Do this once a year, in month 10 or 11.
 
 WARNING: A version on crates.io is permanent. You can yank it, but you cannot replace it.
 
+## The Debian package
+
+The job `package` runs `release/deb.sh` for the two Linux archives. It makes `keepwake_amd64.deb` and `keepwake_arm64.deb` from the programs in them. The names hold no version, so the commands in the README always get the latest release.
+
+- **Oldest systems:** the script reads the needed glibc from the programs. The build runner has glibc 2.35, so the package installs on Ubuntu 22.04, Debian 12 and newer. If you change the runner, correct the README.
+- **Libraries:** the script fails if a program needs a library that it does not know. Add the package of that library to `Depends` then. If the tray loads a new library at run time, add its package to `Recommends`. The script cannot find those.
+- **Test:** `release/test-deb.sh` runs in CI. It needs Linux.
+
 ## winget
 
 winget has no job. Do this by hand after each release, on Windows:
