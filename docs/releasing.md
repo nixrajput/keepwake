@@ -44,10 +44,10 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 1. Make the first signing key, as below. Commit the public key.
 2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
-4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-keepwake` and `nixrajput/apt-keepwake`, public, each with a README. The last one needs the branch `main` and GitHub Pages:
+4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-keepwake` and `nixrajput/apt-keepwake`, public, each with a README. The last one needs the branch `master` and GitHub Pages:
 
    ```sh
-   gh api -X POST repos/nixrajput/apt-keepwake/pages -f "source[branch]=main" -f "source[path]=/"
+   gh api -X POST repos/nixrajput/apt-keepwake/pages -f "source[branch]=master" -f "source[path]=/"
    ```
 
 5. Create the environments `release-signing`, `github-release`, `release-packages` and `crates-io`. For each one:
@@ -208,7 +208,7 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 
 <https://nixrajput.github.io/apt-keepwake> is the GitHub Pages site of `nixrajput/apt-keepwake`. The job `apt` runs `release/apt-repo.sh`. It adds the two signed packages of the release, makes a new index, signs it and replaces the content of the repo. `release/test-apt.sh` tests the script in CI.
 
-- **Size:** the 5 newest versions stay. Older ones are on the release page. The branch `main` always has one commit, so git does not keep the packages that left.
+- **Size:** the 5 newest versions stay. Older ones are on the release page. The branch `master` always has one commit, so git does not keep the packages that left.
 - **The job runs twice:** the packages stay the same, and the index gets a new date. This does no harm.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again.
 - **A file in the repo was changed by hand:** the job stops, because it takes an old package only if the signed index names it. Find out who changed it. Then delete `dists/stable/InRelease` and run the job again. The repository then starts again with the new version only.

@@ -491,7 +491,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nixrajput/apt-keepwake
-          ref: main
+          ref: master
           token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
           path: apt
@@ -520,7 +520,7 @@ jobs:
           git -C apt --work-tree="$PWD/site" add --all
           tree=$(git -C apt write-tree)
           commit=$(git -C apt commit-tree "$tree" -m "chore: update keepwake to $TAG")
-          git -C apt push --force-with-lease="main:$before" origin "$commit:refs/heads/main"
+          git -C apt push --force-with-lease="master:$before" origin "$commit:refs/heads/master"
 
   # Trusted publishing: crates.io gives this job a token that lasts minutes. No secret is stored.
   crates:
