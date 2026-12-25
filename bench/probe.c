@@ -203,9 +203,12 @@ int main(int argc, char **argv) {
         printf("active_ms=%.3f\n", active_ms);
         return 0;
     }
+    int status;
     kill(pid, SIGKILL);
-    waitpid(pid, NULL, 0);
+    waitpid(pid, &status, 0);
     uint64_t t2 = now_ns();
+    // kill also succeeds on a tool that has ended but was not waited for.
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGKILL) die("exited-early");
     int leaked = 1, mask = 0;
     while (now_ns() - t2 < RELEASE_LIMIT_NS) {
         mask = held_by_group(pid);

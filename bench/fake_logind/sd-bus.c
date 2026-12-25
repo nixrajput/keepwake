@@ -1,9 +1,11 @@
 // The inhibitor list is the file named by FAKE_LOCKS, one "<what> <pid>" per line.
 // FAKE_DESKTOP names the one desktop service that runs, and that service holds a block.
+// FAKE_END is a file. The fake makes it when it shows a lock, and then waits until the tool has ended.
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <systemd/sd-bus.h>
 
 struct sd_bus_message {
@@ -58,6 +60,11 @@ int sd_bus_message_read(sd_bus_message *reply, const char *types, ...) {
         return 1;
     }
     if (!reply->locks || fscanf(reply->locks, "%63s %u", reply->what, &pid) != 2) return 0;
+    if (getenv("FAKE_END")) {
+        siginfo_t ended;
+        fclose(fopen(getenv("FAKE_END"), "w"));
+        waitid(P_ALL, 0, &ended, WEXITED | WNOWAIT);  // the probe can still wait for it
+    }
     va_start(out, types);
     *va_arg(out, const char **) = reply->what;
     *va_arg(out, const char **) = "who";

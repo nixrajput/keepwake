@@ -638,7 +638,7 @@ class WindowsBreakTest(unittest.TestCase):
 
 
 @unittest.skipUnless(POSIX, "the stand-in is a POSIX program")
-class WindowsOrphanTest(unittest.TestCase):
+class WindowsKillTest(unittest.TestCase):
     DRIVER = textwrap.dedent("""
         import os, subprocess, sys
         sys.path.insert(0, sys.argv[1])
@@ -653,6 +653,18 @@ class WindowsOrphanTest(unittest.TestCase):
             return start(command, **kwargs)
         subprocess.Popen = popen
         winprobe.held = lambda: os.path.exists(sys.argv[-1]) and os.path.getsize(sys.argv[-1]) > 0
+        # A POSIX wait reports signal 9 as -9. Windows reports the code that os.kill gave.
+        winprobe.KILLED = -9
+        kill = os.kill
+        os.kill = lambda pid, code: kill(pid, abs(code))
+        tree = winprobe.bench.tree
+        def look(pid):
+            open(sys.argv[-1] + ".go", "w").close()
+            if "GO" in os.environ:
+                while b"Z" not in subprocess.check_output(["ps", "-o", "stat=", "-p", str(pid)]):
+                    pass
+            return tree(pid)
+        winprobe.bench.tree = look
         winprobe.main(["kill9", "0", *sys.argv[2:]])
         """)
 
@@ -668,6 +680,13 @@ class WindowsOrphanTest(unittest.TestCase):
             self.assertEqual(out.stdout.splitlines()[:2], ["contained", "started"], out)
             self.assertNotIn("killed by number", out.stdout)
             self.assertIn("orphans=1", out.stdout)
+
+    def test_a_tool_that_ended_before_the_kill_gives_no_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = 'echo held > "$0"; until [ -e "$0.go" ]; do sleep 0.05; done'
+            out = subprocess.run([sys.executable, "-c", self.DRIVER, str(HERE), "/bin/sh", "-c", script, f"{tmp}/pid"],
+                                 env={**os.environ, "GO": "1"}, capture_output=True, text=True, timeout=30).stdout
+        self.assertEqual(out.splitlines()[2:], ["error=exited-early"])
 
 
 @unittest.skipUnless(POSIX, "probe.c is for macOS and Linux")
@@ -721,6 +740,18 @@ class LogindTest(unittest.TestCase):
         out = self.run_probe("kill9", "3", "/bin/sh", "-c", take, "LOCKS")
         self.assertIn("leaked=1", out)
         self.assertIn("orphans=1", out)
+
+    def test_a_tool_that_ended_before_the_kill_gives_no_sample(self):
+        """Its child still holds the block, and the tool ends between the look at the block and the kill."""
+        take = 'sleep 20 & echo "sleep:idle $!" > "$0"; until [ -e "$FAKE_END" ]; do sleep 0.01; done; '
+        for end in ("exit 0", "kill -TERM $$"):
+            with self.subTest(end):
+                out = self.run_probe("kill9", "3", "/bin/sh", "-c", take + end, "LOCKS",
+                                     FAKE_END=f"{self.tmp.name}/end-{time.monotonic_ns()}")
+                self.assertEqual(out, ["error=exited-early"])
+
+    def test_a_tool_that_ends_at_once_gives_no_sample(self):
+        self.assertEqual(self.run_probe("kill9", "0", "/usr/bin/true"), ["error=exited-early"])
 
 
 FAKE_KEEPWAKE = """\
