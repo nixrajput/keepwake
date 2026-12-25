@@ -82,6 +82,8 @@ jobs:
         run: bash release/test-sign.sh
       - name: Test the version check
         run: bash release/test-version.sh
+      - name: Test the Debian package
+        run: bash release/test-deb.sh
       - name: Test with logind, desktop services and the tray
         timeout-minutes: 20
         run: |
