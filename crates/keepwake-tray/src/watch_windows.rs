@@ -60,7 +60,7 @@ impl Drop for Owned {
     }
 }
 
-pub fn wait(watched: &Watched, ready: impl FnOnce()) -> io::Result<()> {
+pub fn wait(watched: &Watched, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let mut owned = Vec::new();
     for path in &watched.paths {
         owned.push(nearest(path, folder)?);
@@ -74,7 +74,7 @@ pub fn wait(watched: &Watched, ready: impl FnOnce()) -> io::Result<()> {
     }
     let mut handles: Vec<Handle> = owned.iter().map(|owned| owned.0).collect();
     handles.extend(resumed());
-    ready();
+    ready()?;
     // A starting session opens its pipe after its last change of a file.
     let starting = app::session_runs() && matches!(session::status(), Ok(None));
     let limit = if starting {

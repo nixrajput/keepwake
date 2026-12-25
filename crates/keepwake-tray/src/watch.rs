@@ -15,6 +15,10 @@ use crate::watch_macos as os;
 #[cfg(windows)]
 use crate::watch_windows as os;
 
+/// If the set changes this often in a row while the watches start, `follow` waits for the next try.
+const MAX_TURNS: u32 = 4;
+
+#[derive(PartialEq)]
 pub struct Watched {
     pub paths: Vec<PathBuf>,
     /// A killed session changes no file here. On Linux its lock file tells.
@@ -23,7 +27,8 @@ pub struct Watched {
 }
 
 /// Calls `changed` from its own thread: when the watches start, and then for each batch of changes.
-/// If something cannot be watched, the thread waits for an `unpark` to try again.
+/// If something cannot be watched, or the watched set never settles, the thread waits for an `unpark`
+/// to try again.
 pub fn start(changed: impl Fn() + Send + 'static) -> Thread {
     // Without this folder, the watch has to follow the busy folder above it.
     if let Some(folder) = settings::path().ok().as_deref().and_then(Path::parent) {
@@ -73,14 +78,34 @@ pub fn follow(
     changed: impl Fn() + Send + 'static,
 ) -> Thread {
     let thread = thread::spawn(move || {
+        let mut turns = 0;
         loop {
             // New watches each time: a folder can be a new one, and a link can point elsewhere.
             // `changed` runs after they start, so that no change falls between two batches.
-            match watched().and_then(|watched| os::wait(&watched, &changed)) {
+            let result = watched().and_then(|set| {
+                os::wait(&set, || {
+                    // A session or a link target from after the first look has no watch yet.
+                    if watched()? != set {
+                        turns += 1;
+                        return Err(match turns {
+                            MAX_TURNS.. => io::Error::other("the watched set keeps changing"),
+                            _ => io::ErrorKind::Interrupted.into(),
+                        });
+                    }
+                    turns = 0;
+                    changed();
+                    Ok(())
+                })
+            });
+            match result {
                 Ok(()) => {}
-                // A signal ended the wait. The next turn counts as a change, so nothing is lost.
+                // A signal ended the wait, or the set changed. The next turn counts as a change, so
+                // it loses nothing.
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => thread::park(),
+                Err(_) => {
+                    turns = 0;
+                    thread::park();
+                }
             }
         }
     });
@@ -357,5 +382,124 @@ mod tests {
         fs::write(base.join("settings"), "a").unwrap();
         told.recv_timeout(PATIENCE).unwrap();
         fs::remove_dir_all(&base).unwrap();
+    }
+}
+
+/// The set changes between the look that builds the watches and their start. Runs on all three systems.
+#[cfg(test)]
+mod late_changes {
+    use std::fs;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(30);
+    const QUIET: Duration = Duration::from_millis(300);
+
+    fn of(folder: &Path, _session: Option<u32>) -> io::Result<Watched> {
+        Ok(Watched {
+            paths: vec![folder.to_path_buf()],
+            #[cfg(not(target_os = "linux"))]
+            session: _session,
+        })
+    }
+
+    fn folders(test: &str) -> [PathBuf; 2] {
+        let base = std::env::temp_dir().join(format!("keepwake-{test}-{}", std::process::id()));
+        ["one", "two"].map(|name| {
+            let folder = base.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            folder
+        })
+    }
+
+    /// Follows what `set` gives for each look, counted from 0. Returns the looks and the changes.
+    fn followed(
+        set: impl Fn(u32) -> io::Result<Watched> + Send + 'static,
+    ) -> (Thread, mpsc::Receiver<u32>, mpsc::Receiver<()>) {
+        let (looked, looks) = mpsc::channel();
+        let (sender, told) = mpsc::channel();
+        let count = AtomicU32::new(0);
+        let thread = follow(
+            move || {
+                let look = count.fetch_add(1, Ordering::SeqCst);
+                let _ = looked.send(look);
+                set(look)
+            },
+            move || {
+                let _ = sender.send(());
+            },
+        );
+        (thread, looks, told)
+    }
+
+    /// The number of looks until there are no more.
+    fn settled(looks: &mpsc::Receiver<u32>) -> usize {
+        std::iter::from_fn(|| looks.recv_timeout(QUIET).ok()).count()
+    }
+
+    #[test]
+    fn a_link_with_a_new_target_is_followed() {
+        let [one, two] = folders("late-link");
+        let target = two.clone();
+        let (_, looks, told) =
+            followed(move |look| of(if look == 0 { &one } else { &target }, None));
+        told.recv_timeout(PATIENCE).unwrap();
+        let count = settled(&looks);
+        assert!(told.try_recv().is_err());
+        fs::write(two.join("settings"), "a").unwrap();
+        told.recv_timeout(PATIENCE)
+            .expect("an edit of the new target");
+        // Two turns with two looks each, and then it waited.
+        assert_eq!(count, 4);
+        let _ = fs::remove_dir_all(two.parent().unwrap());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn the_end_of_a_session_that_just_started_is_told() {
+        use std::process::{Command, Stdio};
+
+        let [folder, _] = folders("late-session");
+        // It waits for its input, on Windows too.
+        let mut session = Command::new("sort")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let (pid, watched) = (session.id(), folder.clone());
+        let (_, looks, told) = followed(move |look| of(&watched, (look > 0).then_some(pid)));
+        told.recv_timeout(PATIENCE).unwrap();
+        let count = settled(&looks);
+        assert!(told.try_recv().is_err());
+        session.kill().unwrap();
+        session.wait().unwrap();
+        told.recv_timeout(PATIENCE).expect("the killed session");
+        assert_eq!(count, 4);
+        let _ = fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn a_set_that_never_settles_waits_for_the_next_try() {
+        let [one, two] = folders("late-always");
+        let base = one.parent().unwrap().to_path_buf();
+        let settles_at = Arc::new(AtomicU32::new(u32::MAX));
+        let settles = settles_at.clone();
+        let (thread, looks, told) = followed(move |look| {
+            let is_one = look % 2 == 0 || look >= settles.load(Ordering::SeqCst);
+            of(if is_one { &one } else { &two }, None)
+        });
+        for _ in 0..2 * MAX_TURNS {
+            looks.recv_timeout(PATIENCE).expect("a look");
+        }
+        assert_eq!(settled(&looks), 0);
+        assert!(told.try_recv().is_err());
+        settles_at.store(0, Ordering::SeqCst);
+        thread.unpark();
+        told.recv_timeout(PATIENCE).expect("the next try");
+        assert_eq!(settled(&looks), 2);
+        let _ = fs::remove_dir_all(base);
     }
 }
