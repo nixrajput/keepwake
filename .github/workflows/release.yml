@@ -78,11 +78,11 @@ jobs:
       - name: Check the token of the Scoop bucket
         env:
           TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
-        run: bash release/check-token.sh nixrajput/scoop-keepwake
+        run: bash release/check-token.sh nixrajput/scoop-bucket
       - name: Check the token of the apt repository
         env:
           TOKEN: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
-        run: bash release/check-token.sh nixrajput/apt-keepwake
+        run: bash release/check-token.sh nixrajput/apt
       - name: Check the private key of the apt repository
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
@@ -445,6 +445,8 @@ jobs:
           git commit -m "chore: update keepwake to $TAG"
           git push
 
+  # Other tools share this bucket too. The file must be in its root: if the repo has a folder `bucket`,
+  # Scoop reads only that folder, and the other tools vanish.
   scoop:
     needs: [verify, package, release]
     runs-on: ubuntu-latest
@@ -458,7 +460,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nixrajput/scoop-keepwake
+          repository: nixrajput/scoop-bucket
           token: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
           path: bucket
@@ -471,13 +473,12 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          bash release/check-newer.sh bucket/bucket/keepwake.json "$TAG"
-          mkdir -p bucket/bucket
-          mv package-manifests/keepwake.json bucket/bucket/
+          bash release/check-newer.sh bucket/keepwake.json "$TAG"
+          mv package-manifests/keepwake.json bucket/
           cd bucket
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/keepwake.json
+          git add keepwake.json
           git commit -m "chore: update keepwake to $TAG"
           git push
 
@@ -495,7 +496,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nixrajput/apt-keepwake
+          repository: nixrajput/apt
           ref: master
           token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
           persist-credentials: true # the push below needs it
