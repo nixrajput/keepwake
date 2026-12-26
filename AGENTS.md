@@ -29,7 +29,7 @@ Last updated: 2026-12-24
 
 ### The checks
 
-`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. CI's `check` job runs them on macOS, Linux and Windows. The `Linux services and dependencies` job runs the ignored Linux tests, `cargo deny check`, the licence texts and the signing test. The `build` job fails unless the others passed. `.githooks/pre-push` runs the first three too (`git config core.hooksPath .githooks`). [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. CI's `check` job runs them on macOS, Linux and Windows. The `Linux services and dependencies` job runs the ignored Linux tests, `cargo deny check`, the licence texts, the signing test and the unit tests of `bench/`. The `build` job fails unless the others passed. `.githooks/pre-push` runs the first three too (`git config core.hooksPath .githooks`). [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
 ### Conventions
 

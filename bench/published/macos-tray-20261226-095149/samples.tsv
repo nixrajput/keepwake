@@ -1,0 +1,45 @@
+meta	os	macos
+meta	suite	tray
+meta	host	macOS-27.2.1-arm64-arm-64bit-Mach-O arm64
+meta	started	2026-12-26 09:51:49 AM +0530
+meta	runs	30
+meta	idle_secs	600
+meta	pins	{"keepawake-rs": "0.6.1", "keepalive": "2.0.1", "wakepy": "1.0.0", "jeepney": "0.9.0", "keepingyouawake": "1.6.8", "caffeine-ng": "4.3.2", "powertoys-awake": "0.103.3551.0", "wix": "5.0.2"}
+meta	build	release
+meta	commit	5fb7fcc7f22ce3b2880867227843aef38f0fa0be
+meta	dirty	0
+meta	keepwake_args	start 1h
+meta	cpus	8
+meta	sha256_keepwake	e80cd8ac658e3f545de2af8d021c2c480b7a393922540e658fea617398381973
+meta	sha256_keepwake-tray	b52f3ff6494c7e7e2fd13d19025cf29b48aee564767fbc96078a6deae2294b8e
+load	start	0.1598
+meta	subject_version	keepwake-tray
+tray_mem_kb	keepwake-tray	15216.9375
+tray_mem_kb	keepingyouawake	15056.9140625
+tray_mem_kb	keepwake-tray	15424.9375
+tray_mem_kb	keepingyouawake	15104.9140625
+tray_mem_kb	keepwake-tray	15008.9609375
+tray_mem_kb	keepingyouawake	14992.9375
+load	mem	0.1598
+load	mem	0.1531
+load	idle	0.1588
+load	idle	0.1671
+load	idle	0.1577
+load	idle	0.1808
+load	idle	0.1713
+load	idle	0.1848
+load	idle	0.2469
+load	idle	0.1756
+load	idle	0.2331
+load	idle	0.1687
+load	idle	0.1481
+load	idle	0.1481
+tray_idle_wakeups	keepwake-tray	3
+tray_idle_csw	keepwake-tray	43
+tray_idle_cpu_ms	keepwake-tray	10.0
+tray_idle_energy	keepwake-tray	0.0
+tray_idle_wakeups	keepingyouawake	0
+tray_idle_csw	keepingyouawake	16
+tray_idle_cpu_ms	keepingyouawake	0.0
+tray_idle_energy	keepingyouawake	0.0
+meta	complete	1
