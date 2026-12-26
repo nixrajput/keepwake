@@ -15,6 +15,8 @@ concurrency:
 jobs:
   version-bumped:
     name: version bumped
+    # Dependabot cannot raise the version. A skipped job counts as passed.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -26,6 +28,7 @@ jobs:
         env:
           # The branch below in a stack has the same version, so compare with the branch under the whole stack.
           BASE_REF: ${{ github.event.pull_request.stack.base.ref || github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ -f Cargo.toml ] || fail "This PR has no Cargo.toml."
@@ -41,13 +44,17 @@ jobs:
           fi
 
           echo "base=$base  pr=$pr"
-          if [ "$pr" = "$base" ] && [ -z "$(git tag --list 'v[0-9]*')" ]; then
-            echo "Nothing is released yet, so the version of the first release can stay."
-            exit 0
-          fi
           if [ "$pr" = "$base" ] && [ "$(bash .github/code-changed.sh pull_request "$BASE_REF")" = code=false ]; then
             echo "This PR changes only documents, so it needs no new version."
             exit 0
+          fi
+          if [ "$pr" = "$base" ]; then
+            # Asks GitHub, because a checkout can lack the tags. A failed call stops the job here, inside `[ ]` it would not.
+            tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | select(test("^refs/tags/v[0-9]"))')
+            if [ -z "$tags" ]; then
+              echo "Nothing is released yet, so the version can stay at $base."
+              exit 0
+            fi
           fi
           if [ "$pr" = "$base" ] || [ "$(printf '%s\n%s\n' "$base" "$pr" | sort -V | tail -n1)" != "$pr" ]; then
             fail "Raise the version in Cargo.toml above $base (it is $pr)."

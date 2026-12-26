@@ -1,0 +1,57 @@
+# Add one entry for each package manager, with `interval: monthly`. Major updates come as separate PRs.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      crates:
+        update-types: [minor, patch]
+      crates-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      toolchain:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /.github/linux-services
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    # `/` covers only the workflows, so each folder of an own action is named too.
+    directories:
+      - /
+      - /.github/actions/get-files
+      - /.github/actions/put-files
+    schedule:
+      interval: quarterly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      actions:
+        update-types: [minor, patch]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
