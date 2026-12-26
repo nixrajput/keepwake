@@ -112,8 +112,8 @@ You need:
 - Git and a linker. macOS: `xcode-select --install`. Ubuntu: `sudo apt install git build-essential`. Windows: [Git](https://git-scm.com/downloads/win), and the C++ build tools that rustup offers to install.
 
 ```sh
-git clone https://github.com/nixrajput/keepwake &&
-cd keepwake &&
+git clone https://github.com/nixrajput/keepwake
+cd keepwake
 cargo build --release --locked
 ```
 
