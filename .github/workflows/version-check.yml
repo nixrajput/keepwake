@@ -1,6 +1,6 @@
 name: Version Check
 
-# The workspace version in Cargo.toml must be above the last release, unless a PR changes only documents.
+# A PR must bump the workspace version in Cargo.toml, unless it changes only documents.
 on:
   pull_request:
     branches: [main]
@@ -20,11 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # need the tags and the base branch
+          fetch-depth: 0 # need the base branch to read its version
           persist-credentials: false
       - name: Compare versions
         env:
-          # In a stack, the branch under the whole stack.
+          # The branch below in a stack has the same version, so compare with the branch under the whole stack.
           BASE_REF: ${{ github.event.pull_request.stack.base.ref || github.base_ref }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
@@ -32,16 +32,23 @@ jobs:
           pr=$(bash release/version.sh .) || fail "The version of this PR is not valid. See the line above."
 
           git rev-parse -q --verify "origin/$BASE_REF" >/dev/null || fail "Branch origin/$BASE_REF was not fetched."
-          # The tags count, not the version on main: main can hold a version that is not released yet.
-          tag=$(git tag --list 'v[0-9]*' --sort=version:refname | tail -n 1)
-          released=${tag#v}
-          released=${released:-0.0.0}
+          # A base without Cargo.toml is the first code PR, so any version passes.
+          base=0.0.0
+          if git cat-file -e "origin/$BASE_REF:Cargo.toml" 2>/dev/null; then
+            git worktree add --quiet --detach "$RUNNER_TEMP/base" "origin/$BASE_REF"
+            # Each branch reads its own version, because the packages that the script expects can differ.
+            base=$(bash "$RUNNER_TEMP/base/release/version.sh" "$RUNNER_TEMP/base") || fail "The version on $BASE_REF is not valid."
+          fi
 
-          echo "released=$released  pr=$pr"
-          if [ "$pr" = "$released" ] && [ "$(bash .github/code-changed.sh pull_request "$BASE_REF")" = code=false ]; then
+          echo "base=$base  pr=$pr"
+          if [ "$pr" = "$base" ] && [ -z "$(git tag --list 'v[0-9]*')" ]; then
+            echo "Nothing is released yet, so the version of the first release can stay."
+            exit 0
+          fi
+          if [ "$pr" = "$base" ] && [ "$(bash .github/code-changed.sh pull_request "$BASE_REF")" = code=false ]; then
             echo "This PR changes only documents, so it needs no new version."
             exit 0
           fi
-          if [ "$pr" = "$released" ] || [ "$(printf '%s\n%s\n' "$released" "$pr" | sort -V | tail -n1)" != "$pr" ]; then
-            fail "Raise the version in Cargo.toml above the last release $released (it is $pr)."
+          if [ "$pr" = "$base" ] || [ "$(printf '%s\n%s\n' "$base" "$pr" | sort -V | tail -n1)" != "$pr" ]; then
+            fail "Raise the version in Cargo.toml above $base (it is $pr)."
           fi

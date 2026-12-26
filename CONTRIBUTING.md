@@ -87,7 +87,7 @@ A pull request that changes only documents skips the three test systems and the 
 1. **Fork and branch.** Branch off `main` with a descriptive name (`feat/battery-limit`, `fix/linux-lid`). Do not push to `main`.
 2. **Write the test first.** Every feature and bugfix lands with a test. Bugs get a test that reproduces them before the fix. A test must not change a system power setting, and it uses a temporary state folder, never the real one.
 3. **Keep the diff surgical.** Every changed line should trace to the change you are making. No drive-by refactors, no speculative abstractions.
-4. **Bump the version.** A PR that changes more than documents needs a version above the last release: twice in `Cargo.toml`, once in `dist.toml`. If `main` already has one, keep it. Then run `cargo check` to update `Cargo.lock`. CI enforces it (`version bumped`).
+4. **Bump the version.** A PR that changes more than documents raises it: twice in `Cargo.toml`, once in `dist.toml`. Then run `cargo check` to update `Cargo.lock`. CI enforces it (`version bumped`).
 5. **Update the docs.** Add a `CHANGELOG.md` line for each change that a user can see, and change the README in the same PR.
 6. **Open the PR.** Fill in the template. The PR title becomes the squash commit message on merge, so write it in Conventional Commit form (`feat: add a battery limit`) and keep it under ~50 characters.
 

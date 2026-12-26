@@ -34,7 +34,7 @@ Last updated: 2026-12-24
 ### Conventions
 
 - Conventional Commits through `.gitmessage`: imperative subject `<=` 50 chars, no trailing period, no `Co-Authored-By` or `Generated with` trailers.
-- A PR that changes more than documents needs a version above the last release: twice in `Cargo.toml`, once in `dist.toml`. If `main` already has one, keep it. The CI gate `version bumped` enforces it.
+- A PR that changes more than documents raises the version: twice in `Cargo.toml`, once in `dist.toml`. The CI gate `version bumped` enforces it.
 - The PR title becomes the squash commit message.
 - `main` takes changes through pull requests only.
 - Markdown prose is never hard-wrapped: one line per paragraph and per list item.
