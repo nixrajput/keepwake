@@ -26,15 +26,15 @@ WARNING: A tag runs the `release.yml` of its own commit. The checks and the appr
 
 | Setting | What it does |
 | --- | --- |
-| Ruleset for all tags | Only an administrator can create, change or delete a tag. |
+| Ruleset for tags `v*` | Nobody can change or delete a release tag, not even an administrator. Everybody with write access can create one. |
 | Environments with a reviewer | The signing keys, the package tokens and the crates.io token are given out only after an approval. |
 | Immutable releases | Nobody can change the files or the tag of a published release. |
 | Trusted publishing only | crates.io accepts new versions only from this workflow and its environment. |
 
 What this means if a token is stolen:
 
-- **A token of a CI job:** it cannot create a tag or approve anything. The approvals guard the signing, the GitHub release and the package channels.
-- **A token of the owner:** the approvals do not protect the GitHub release. The token passes the ruleset as administrator. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
+- **A token of a CI job:** it cannot approve anything. Only the job `release` can write to this repo, and a tag that a job creates starts no workflow. The approvals guard the signing, the GitHub release and the package channels.
+- **A token of the owner:** the approvals do not protect the GitHub release. The token can create a tag. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
 - **A token of the owner that can also approve** (a classic token with the `repo` scope, or a fine-grained one with "Deployments: write"): nothing of the release survives. It can approve a changed workflow, and that workflow can use the signing key or send it away. If this happens, treat the signing key as leaked.
 
 So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rotate the key and all tokens. Rotation limits how long a stolen secret works. It does not stop its use before that. Approve only a run that you started. Read the commit of the tag before you approve.
@@ -44,7 +44,7 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 Do the settings of GitHub in the browser. Each `gh` command in this list, also behind a link, needs the [full login](#the-full-login-for-a-short-time). After step 7, [go back to the narrow token](#the-full-login-for-a-short-time).
 
 1. Make the first signing key, as below. Commit the public key.
-2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
+2. Add a ruleset for tags that match `v*`. It restricts update and deletion, and nobody may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
 4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-bucket` and `nixrajput/apt`, public, each with a README. All tools of nixrajput share them. The last one needs the branch `master` and GitHub Pages:
 
@@ -229,6 +229,8 @@ Do this once a year, in month 10 or 11.
    git tag vX.Y.Z &&
    git push origin vX.Y.Z
    ```
+
+   WARNING: A pushed tag is permanent. If it names the wrong commit, make a release with a higher version.
 
    If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
 
