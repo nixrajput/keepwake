@@ -27,7 +27,7 @@ Closes #<!-- issue number -->
 - [ ] `cargo fmt --check` - clean
 - [ ] `cargo clippy --all-targets --locked -- -D warnings` - 0 warnings
 - [ ] `cargo test --locked` - all tests pass
-- [ ] Version raised in `Cargo.toml` (twice), and `Cargo.lock` updated (required to merge, except when only documents change)
+- [ ] Version raised in `Cargo.toml` (twice) and `dist.toml`, and `Cargo.lock` updated (required to merge, except when only documents change)
 - [ ] `CHANGELOG.md` has a line for each change that a user can see
 - [ ] Docs updated where applicable (README, `docs/`, completions)
 - [ ] No performance claim without a measurement and its raw data

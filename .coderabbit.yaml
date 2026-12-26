@@ -1,4 +1,5 @@
-# Each crate holds a link to LICENSE for its package.
+# The licence texts of other projects, copied verbatim for the release archives.
 reviews:
   path_filters:
+    - "!release/licenses/*.txt"
     - "!crates/*/LICENSE"

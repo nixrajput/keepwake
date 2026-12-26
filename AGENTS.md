@@ -6,7 +6,7 @@ Last updated: 2026-12-24
 
 ## Project
 
-**keepwake** keeps a computer awake while its owner is away, on macOS, Linux and Windows. Nothing is released yet. [README.md](README.md) describes the behaviour.
+**keepwake** keeps a computer awake while its owner is away, on macOS, Linux and Windows. The [release page](https://github.com/nixrajput/keepwake/releases) shows what is released. [README.md](README.md) describes the behaviour.
 
 | Area          | Detail                                                                                       |
 | ------------- | -------------------------------------------------------------------------------------------- |
@@ -15,6 +15,7 @@ Last updated: 2026-12-24
 | Dependencies  | `deny.toml` lists the accepted licences and sources                                          |
 | Tests         | `cargo test` on a temporary state folder, plus the Linux tests that need logind or a desktop |
 | Lint / format | `cargo clippy` with warnings as errors, `cargo fmt`                                          |
+| Publishing    | GitHub releases, a Homebrew tap, a Scoop bucket, an apt repository and crates.io (`v*` tag)  |
 
 ### Layout
 
@@ -23,17 +24,17 @@ Last updated: 2026-12-24
 - `crates/keepwake-tray/`: the tray program and its settings window.
 - `crates/keepwake/completions/`: the shell completions, written by hand.
 - `assets/`: the logo, the script that makes every icon file from it, and the Linux menu entry. `crates/keepwake/src/art.txt` is the logo for the terminal, drawn by hand.
-- `release/`: the scripts that the workflows run.
-- `docs/`: security notes.
+- `release/`: the scripts that `.github/workflows/release.yml` runs. `dist.toml` packs both programs into one archive.
+- `docs/`: security notes and the release steps.
 
 ### The checks
 
-`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. CI's `check` job runs them on macOS, Linux and Windows. The `Linux services and dependencies` job runs the ignored Linux tests and `cargo deny check`. The `build` job fails unless the others passed. `.githooks/pre-push` runs the first three too (`git config core.hooksPath .githooks`). [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. CI's `check` job runs them on macOS, Linux and Windows. The `Linux services and dependencies` job runs the ignored Linux tests, `cargo deny check`, the licence texts and the signing test. The `build` job fails unless the others passed. `.githooks/pre-push` runs the first three too (`git config core.hooksPath .githooks`). [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
 ### Conventions
 
 - Conventional Commits through `.gitmessage`: imperative subject `<=` 50 chars, no trailing period, no `Co-Authored-By` or `Generated with` trailers.
-- A PR that changes more than documents raises the version twice in `Cargo.toml`. The CI gate `version bumped` enforces it.
+- A PR that changes more than documents raises the version: twice in `Cargo.toml`, once in `dist.toml`. The CI gate `version bumped` enforces it.
 - The PR title becomes the squash commit message.
 - `main` takes changes through pull requests only.
 - Markdown prose is never hard-wrapped: one line per paragraph and per list item.
@@ -58,8 +59,9 @@ Last updated: 2026-12-24
 ### Things that will bite you
 
 - **An installer never creates `%ProgramData%\keepwake`**, because the lid guard sets the access rules of that folder.
-- **The version lives in two places in `Cargo.toml`.** `release/version.sh` fails if the two packages differ.
+- **The version lives in three places.** `release/version.sh` fails if the two packages and `dist.toml` differ.
 - **A new command or option needs the four completion files** in `crates/keepwake/completions/`. A test fails until they have it.
+- **A dependency whose crate ships no licence file fails the build of a release.** `release/licenses.sh` names the file to add in `release/licenses/`.
 - **An icon file is made, not drawn.** Change `assets/logo.svg` or `assets/make.py`, then run `python3 assets/make.py`. CI fails if you edit a made file.
 - **`.github/code-changed.sh` skips the heavy CI jobs for documents.** If the build or a test starts to read a Markdown file, remove it from that list.
 - **`build` and `version bumped` are the required checks.** Do not rename these jobs.
@@ -251,4 +253,5 @@ When the work is complete, state what changed and why. Do not only say that it i
 
 ### Release Safety
 
-- WARNING: **Never** merge a PR, push a tag or publish a crate without explicit approval. A version on crates.io is permanent.
+- WARNING: **Never** merge a PR, push a `v*` tag or approve a release job without explicit approval. A tag publishes a release. A version on crates.io is permanent.
+- [docs/releasing.md](docs/releasing.md) has the steps.

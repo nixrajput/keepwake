@@ -1,0 +1,22 @@
+# `dist` (https://github.com/axodotdev/cargo-dist) builds the archives and installers.
+[workspace]
+members = ["dist:."]
+
+[dist]
+# release/install-tool.sh installs this version.
+cargo-dist-version = "0.34.0"
+# release.yml is written by hand, so that each job gets only the permissions and secrets it needs.
+allow-dirty = ["ci"]
+ci = "github"
+targets = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+installers = ["shell", "powershell", "homebrew"]
+tap = "nixrajput/homebrew-tap"
+# release.yml has this job. dist only warns without the line.
+publish-jobs = ["homebrew"]
+install-path = "~/.local/bin"

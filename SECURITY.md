@@ -45,4 +45,4 @@ You will be credited in the release notes unless you prefer to remain anonymous.
 - A power setting stays changed after a session ends.
 - Input from the command line, the settings file or the local connection causes code to run.
 
-[docs/security.md](docs/security.md) says what runs with administrator rights, and which risk is accepted.
+[docs/security.md](docs/security.md) says what runs with administrator rights, which risk is accepted, and how to verify a release.

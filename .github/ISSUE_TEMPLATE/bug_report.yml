@@ -23,6 +23,7 @@ body:
         - Command line
         - Tray menu or settings window
         - Settings file
+        - Install or release files
         - Other
     validations:
       required: true

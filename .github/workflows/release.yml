@@ -1,0 +1,567 @@
+name: Release
+
+# A tag vX.Y.Z on main builds, signs and publishes a release. docs/releasing.md has the steps.
+# A manual run is a rehearsal: it builds every file, reads no secret and publishes nothing.
+#
+# Every job can upload artifacts, and one job can replace the artifact of another by name. So each
+# job gets the files of an earlier job by id and digest, which only that job can set. The job
+# `package` takes only the expected file names, so no build can add or replace another file.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  KEYS: release/keys
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # need main to check the tag against it
+          persist-credentials: false
+      - id: tag
+        run: |
+          version=$(bash release/version.sh .)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      # This finds mistakes. It cannot stop a person who may push a tag with a changed workflow.
+      # docs/releasing.md says what does, and what does not.
+      - name: Check the tag and the changelog
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF_NAME" = "$TAG" ] || fail "The tag is $GITHUB_REF_NAME, but Cargo.toml has $TAG."
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "The commit of $TAG is not on main."
+          grep -qF "## [${TAG#v}]" CHANGELOG.md || fail "CHANGELOG.md has no section [${TAG#v}]."
+      # A rehearsal shows a problem with the key and continues.
+      - name: Check the signing key
+        env:
+          REHEARSAL: ${{ github.event_name != 'push' }}
+        run: bash release/pick-key.sh "$KEYS" "$(date -u +%F)" || [ "$REHEARSAL" = true ]
+      - name: Check the key of the apt repository
+        env:
+          REHEARSAL: ${{ github.event_name != 'push' }}
+        run: bash release/check-apt-key.sh || [ "$REHEARSAL" = true ]
+
+  # Before anything is published, so that an expired token cannot leave half a release.
+  tokens:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the token of the Homebrew tap
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+        run: bash release/check-token.sh nixrajput/homebrew-tap
+      - name: Check the token of the Scoop bucket
+        env:
+          TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
+        run: bash release/check-token.sh nixrajput/scoop-bucket
+      - name: Check the token of the apt repository
+        env:
+          TOKEN: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+        run: bash release/check-token.sh nixrajput/apt
+      - name: Check the private key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash release/check-apt-key.sh
+
+  test:
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # One job per target and no matrix, because the jobs of a matrix share their outputs. One target
+  # could then replace the archive of another one.
+  build-aarch64-apple-darwin:
+    needs: verify
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TARGET: aarch64-apple-darwin
+      TAG: ${{ needs.verify.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    outputs: &build-outputs
+      id: ${{ steps.put.outputs.id }}
+      digest: ${{ steps.put.outputs.digest }}
+    steps: &build-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dist
+        run: |
+          bash release/install-tool.sh dist "$TARGET" "$RUNNER_TEMP/dist"
+          echo "$RUNNER_TEMP/dist" >> "$GITHUB_PATH"
+      - name: Build the archive
+        run: |
+          bash release/linux-menu.sh "$TARGET"
+          dist build --artifacts=local --target="$TARGET" --tag="$TAG"
+          archive=$(bash release/targets.sh | sed -n "s/^$TARGET //p")
+          mkdir built
+          mv "target/distrib/$archive" built/
+      - uses: ./.github/actions/put-files
+        id: put
+        with:
+          name: build-${{ env.TARGET }}
+          path: built
+
+  build-x86_64-apple-darwin:
+    needs: verify
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TARGET: x86_64-apple-darwin
+      TAG: ${{ needs.verify.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    outputs: *build-outputs
+    steps: *build-steps
+
+  # The oldest glibc that GitHub offers (2.35), so the programs also run on older systems.
+  # shortcut: GitHub removes ubuntu-22.04 on 2027-04-17, build in a container then.
+  build-aarch64-unknown-linux-gnu:
+    needs: verify
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TARGET: aarch64-unknown-linux-gnu
+      TAG: ${{ needs.verify.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    outputs: *build-outputs
+    steps: *build-steps
+
+  build-x86_64-unknown-linux-gnu:
+    needs: verify
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      TAG: ${{ needs.verify.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    outputs: *build-outputs
+    steps: *build-steps
+
+  build-x86_64-pc-windows-msvc:
+    needs: verify
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      TAG: ${{ needs.verify.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    outputs: *build-outputs
+    steps: *build-steps
+
+  sbom:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      id: ${{ steps.put.outputs.id }}
+      digest: ${{ steps.put.outputs.digest }}
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: List the dependencies of both programs
+        run: |
+          bash release/install-tool.sh cargo-cyclonedx x86_64-unknown-linux-gnu "$RUNNER_TEMP/cyclonedx"
+          "$RUNNER_TEMP/cyclonedx/cargo-cyclonedx" cyclonedx --format json --target all --spec-version 1.5
+          mkdir sbom
+          for name in keepwake keepwake-tray; do
+            mv "crates/$name/$name.cdx.json" "sbom/$name-$TAG.cdx.json"
+          done
+      - uses: ./.github/actions/put-files
+        id: put
+        with:
+          name: sbom
+          path: sbom
+
+  # crates.io cannot replace a version, so both packages must compile before anything is published.
+  # The job that holds the token of crates.io then compiles nothing.
+  crates-verify:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo package --workspace --locked
+
+  package:
+    needs:
+      - verify
+      - build-aarch64-apple-darwin
+      - build-x86_64-apple-darwin
+      - build-aarch64-unknown-linux-gnu
+      - build-x86_64-unknown-linux-gnu
+      - build-x86_64-pc-windows-msvc
+      - sbom
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      files-id: ${{ steps.files.outputs.id }}
+      files-digest: ${{ steps.files.outputs.digest }}
+      manifests-id: ${{ steps.manifests.outputs.id }}
+      manifests-digest: ${{ steps.manifests.outputs.digest }}
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.build-aarch64-apple-darwin.outputs.id }}
+          digest: ${{ needs.build-aarch64-apple-darwin.outputs.digest }}
+          path: builds/aarch64-apple-darwin
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.build-x86_64-apple-darwin.outputs.id }}
+          digest: ${{ needs.build-x86_64-apple-darwin.outputs.digest }}
+          path: builds/x86_64-apple-darwin
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.build-aarch64-unknown-linux-gnu.outputs.id }}
+          digest: ${{ needs.build-aarch64-unknown-linux-gnu.outputs.digest }}
+          path: builds/aarch64-unknown-linux-gnu
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.build-x86_64-unknown-linux-gnu.outputs.id }}
+          digest: ${{ needs.build-x86_64-unknown-linux-gnu.outputs.digest }}
+          path: builds/x86_64-unknown-linux-gnu
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.build-x86_64-pc-windows-msvc.outputs.id }}
+          digest: ${{ needs.build-x86_64-pc-windows-msvc.outputs.digest }}
+          path: builds/x86_64-pc-windows-msvc
+      - name: Take the one archive of each target
+        run: |
+          bash release/targets.sh > targets.txt
+          while read -r target archive; do
+            bash release/take.sh "builds/$target" target/distrib "$archive"
+          done < targets.txt
+      - name: Make the installers and the package manifests
+        run: |
+          bash release/install-tool.sh dist x86_64-unknown-linux-gnu "$RUNNER_TEMP/dist"
+          PATH="$RUNNER_TEMP/dist:$PATH" bash release/package.sh "$TAG"
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.sbom.outputs.id }}
+          digest: ${{ needs.sbom.outputs.digest }}
+          path: sbom
+      - run: bash release/take.sh sbom release-files "keepwake-$TAG.cdx.json" "keepwake-tray-$TAG.cdx.json"
+      - uses: ./.github/actions/put-files
+        id: files
+        with:
+          name: release-files
+          path: release-files
+      - uses: ./.github/actions/put-files
+        id: manifests
+        with:
+          name: package-manifests
+          path: package-manifests
+
+  # The only job that can read the private key. The environment asks the owner first.
+  sign:
+    needs: [tokens, test, package, crates-verify]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-signing
+    permissions:
+      contents: read
+    outputs:
+      id: ${{ steps.put.outputs.id }}
+      digest: ${{ steps.put.outputs.digest }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Again on the day of the signature, because the approval can come later.
+      - id: key
+        run: |
+          key=$(bash release/pick-key.sh "$KEYS" "$(date -u +%F)")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.package.outputs.files-id }}
+          digest: ${{ needs.package.outputs.files-digest }}
+          path: release-files
+      - name: Sign the checksums
+        env:
+          KEEPWAKE_SIGNING_KEY: ${{ secrets.KEEPWAKE_SIGNING_KEY }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: bash release/sign.sh release-files "$KEY"
+      - uses: ./.github/actions/put-files
+        id: put
+        with:
+          name: signed-files
+          path: release-files
+
+  attest:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.sign.outputs.id }}
+          digest: ${{ needs.sign.outputs.digest }}
+          path: files
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: files/*
+
+  release:
+    needs: [verify, package, sign, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.sign.outputs.id }}
+          digest: ${{ needs.sign.outputs.digest }}
+          path: files
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.package.outputs.manifests-id }}
+          digest: ${{ needs.package.outputs.manifests-digest }}
+          path: package-manifests
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          KEY: ${{ needs.sign.outputs.key }}
+        run: |
+          notes=package-manifests/release-notes.md
+          printf '\nSigned with the key [%s](https://github.com/%s/blob/%s/%s).\n' "$KEY" "$GH_REPO" "$TAG" "$KEY" >> "$notes"
+          # The README links to the latest release.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          latest=$(bash release/is-latest.sh "$TAG" <<< "$published")
+          gh release create "$TAG" --latest="$latest" --verify-tag --title "$TAG" --notes-file "$notes" files/*
+
+  # Other tools share this tap. So the job adds its own file only and never forces a push. If the
+  # push is refused, run the job again: it takes the new state of the tap.
+  homebrew:
+    needs: [verify, package, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nixrajput/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          persist-credentials: true # the push below needs it
+          path: tap
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.package.outputs.manifests-id }}
+          digest: ${{ needs.package.outputs.manifests-digest }}
+          path: package-manifests
+      - name: Update the formula
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          bash release/check-newer.sh tap/Formula/keepwake.rb "$TAG"
+          mkdir -p tap/Formula
+          mv package-manifests/keepwake.rb tap/Formula/
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/keepwake.rb
+          git commit -m "chore: update keepwake to $TAG"
+          git push
+
+  # Other tools share this bucket too. The file must be in its root: if the repo has a folder `bucket`,
+  # Scoop reads only that folder, and the other tools vanish.
+  scoop:
+    needs: [verify, package, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nixrajput/scoop-bucket
+          token: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
+          persist-credentials: true # the push below needs it
+          path: bucket
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.package.outputs.manifests-id }}
+          digest: ${{ needs.package.outputs.manifests-digest }}
+          path: package-manifests
+      - name: Update the manifest
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          bash release/check-newer.sh bucket/keepwake.json "$TAG"
+          mv package-manifests/keepwake.json bucket/
+          cd bucket
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add keepwake.json
+          git commit -m "chore: update keepwake to $TAG"
+          git push
+
+  # docs/releasing.md, "The apt repository", says what happens if this job fails or runs again.
+  apt:
+    needs: [verify, sign, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nixrajput/apt
+          ref: master
+          token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+          persist-credentials: true # the push below needs it
+          path: apt
+      - uses: ./.github/actions/get-files
+        with:
+          id: ${{ needs.sign.outputs.id }}
+          digest: ${{ needs.sign.outputs.digest }}
+          path: files
+      - name: Install the tools of Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils gpg gpg-agent gpgv
+      - name: Make and sign the repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash release/apt-repo.sh apt site files/keepwake_amd64.deb files/keepwake_arm64.deb
+      - name: Publish the repository
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          [ -e site ] || exit 0 # no package changed
+          git -C apt config user.name "github-actions[bot]"
+          git -C apt config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C apt --work-tree="$PWD/site" add --all
+          git -C apt commit --quiet -m "chore: update keepwake to $TAG"
+          git -C apt push
+
+  # Trusted publishing: crates.io gives this job a token that lasts minutes. No secret is stored.
+  crates:
+    needs: [verify, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the packages that crates.io does not have yet
+        id: missing
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          packages=
+          for name in keepwake keepwake-tray; do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -A keepwake-release \
+              "https://crates.io/api/v1/crates/$name/${TAG#v}")
+            case $status in
+              200) echo "$name $TAG is published already." ;;
+              404) packages="$packages -p $name" ;;
+              *) echo "::error::crates.io answered $status for $name."; exit 1 ;;
+            esac
+          done
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.missing.outputs.packages != ''
+        id: auth
+      - name: Publish
+        if: steps.missing.outputs.packages != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          PACKAGES: ${{ steps.missing.outputs.packages }}
+        run: |
+          # shellcheck disable=SC2086 # The value holds several arguments.
+          cargo publish --locked --no-verify $PACKAGES
