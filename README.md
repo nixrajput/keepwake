@@ -67,11 +67,11 @@ keepwake is new. Automatic tests run on all three systems. A closed lid and a re
 
 Each system has its own way, and some settings stay changed until you set them back:
 
-```sh
-caffeinate -i -t 7200                            # macOS: 2 hours
-systemd-inhibit --what=sleep:idle sleep 2h       # Linux: 2 hours
-powercfg /change standby-timeout-ac 0            # Windows: no end, set it back by hand
-```
+| System | Its own way to stay awake |
+| --- | --- |
+| macOS, 2 hours | `caffeinate -i -t 7200` |
+| Linux, 2 hours | `systemd-inhibit --what=sleep:idle sleep 2h` |
+| Windows, no end | `powercfg /change standby-timeout-ac 0`, and set the old timeout back by hand |
 
 With keepwake, the command is the same everywhere, and the session ends:
 
@@ -87,9 +87,10 @@ A 64-bit computer: Intel, AMD or ARM on macOS and Linux, Intel or AMD on Windows
 
 ### Install
 
+On macOS and Linux, with [Homebrew](https://brew.sh):
+
 ```sh
-brew install nixrajput/tap/keepwake              # macOS and Linux, with Homebrew
-cargo install --locked keepwake keepwake-tray    # every system, with Rust
+brew install nixrajput/tap/keepwake
 ```
 
 On Windows, with [Scoop](https://scoop.sh):
@@ -99,21 +100,19 @@ scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
 scoop install nixrajput/keepwake
 ```
 
-Debian and Ubuntu have an [apt repository](https://github.com/nixrajput/keepwake/blob/main/docs/install.md#debian-and-ubuntu). The [install guide](https://github.com/nixrajput/keepwake/blob/main/docs/install.md) has every other way, and how to update, remove and build keepwake. The programs have no Apple or Microsoft certificate, so [your system may warn you](https://github.com/nixrajput/keepwake/blob/main/docs/install.md#warnings-of-the-system).
+Debian and Ubuntu have an [apt repository](https://github.com/nixrajput/keepwake/blob/main/docs/install.md#debian-and-ubuntu). The [install guide](https://github.com/nixrajput/keepwake/blob/main/docs/install.md) has every other way, such as Cargo or a script, and how to update, remove and build keepwake. The programs have no Apple or Microsoft certificate, so [your system may warn you](https://github.com/nixrajput/keepwake/blob/main/docs/install.md#warnings-of-the-system).
 
 ### Keep the computer awake
 
-```sh
-keepwake start 2h                    # until 2 hours have passed, Ctrl+C ends it earlier
-keepwake start 2h --background       # the same, in the background
-keepwake start --until 6:30pm        # until a time
-keepwake start --while 4242          # until the process with this id exits
-keepwake start 8h --lid              # also with the lid closed
+This session runs in the background until 2 hours have passed:
 
+```sh
+keepwake start 2h --background
 keepwake status
 keepwake stop
-keepwake tray                        # open the tray app
 ```
+
+Without `--background`, the session keeps the terminal, and Ctrl+C ends it earlier. `keepwake tray` opens the tray app.
 
 ## Commands
 
@@ -149,9 +148,9 @@ Change them in the settings window of the tray app, or in the [settings file](ht
 
 CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` session runs.
 
-- **After a power cut or a crash of the system, the lid setting stays changed** on macOS and Windows. Run `keepwake stop` to restore it.
+- **After a power cut or a crash of the system during a `--lid` session, the lid setting stays changed** on macOS and Windows. Run `keepwake stop` to restore it. [One case on Windows](https://github.com/nixrajput/keepwake/blob/main/docs/limits.md#lid-closed) needs the power options of the system.
 - **macOS:** `--lid` needs administrator rights.
-- **Linux:** over SSH, a normal user needs a rule from an administrator. GNOME shows the tray icon only with the AppIndicator extension.
+- **Linux:** over SSH, a normal user needs a rule from an administrator. GNOME shows the tray icon only with the AppIndicator extension. The heat stop works only if the computer reports a critical limit.
 - **Windows:** on battery, a laptop with Modern Standby can still sleep during a session. The heat stop is only a last resort.
 
 [All limits](https://github.com/nixrajput/keepwake/blob/main/docs/limits.md) explains these and the smaller ones for each system.
@@ -180,13 +179,13 @@ Use it when a computer must finish work while you are away: a coding agent, a lo
 A session that you forget then drains the battery or keeps a closed laptop hot. Give a long duration, up to 30 days, or `--while` a process.
 
 **Does it need administrator rights?**
-Only `--lid` on macOS does. The [security notes](https://github.com/nixrajput/keepwake/blob/main/docs/security.md) list what runs with which rights.
+Only `--lid` on macOS does. On Linux, an administrator must add a rule before a normal user can start a session over SSH. The [security notes](https://github.com/nixrajput/keepwake/blob/main/docs/security.md) list what runs with which rights.
 
 **Does it send data anywhere?**
 No. It has no network code and does not update itself.
 
 **Is it lighter or faster than other tools?**
-On macOS, it needs less memory and starts sooner than keepalive and wakepy, and it is about equal to keepawake-rs. Apple's `caffeinate` is smaller and starts sooner. The [benchmarks](https://github.com/nixrajput/keepwake/blob/main/docs/benchmarks.md) have the numbers. Linux and Windows are not measured yet.
+On macOS, the command line needs less memory and starts sooner than keepalive and wakepy, and it is about equal to keepawake-rs. Apple's `caffeinate` is smaller and starts sooner. The [benchmarks](https://github.com/nixrajput/keepwake/blob/main/docs/benchmarks.md) have the numbers. Linux and Windows are not measured yet.
 
 **Is this keepawake?**
 No. keepwake is not related to keepawake, or to any other project with a similar name.

@@ -26,7 +26,7 @@ WARNING: A tag runs the `release.yml` of its own commit. The checks and the appr
 
 | Setting | What it does |
 | --- | --- |
-| Ruleset for tags `v*` | Nobody can change or delete a release tag, not even an administrator. Everybody with write access can create one. |
+| Ruleset for tags `v*` | While this ruleset is active, nobody can change or delete a release tag, not even an administrator. Everybody with write access can create one. |
 | Environments with a reviewer | The signing keys, the package tokens and the crates.io token are given out only after an approval. |
 | Immutable releases | Nobody can change the files or the tag of a published release. |
 | Trusted publishing only | crates.io accepts new versions only from this workflow and its environment. |
@@ -235,7 +235,8 @@ Do this once a year, in month 10 or 11.
    If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
 
 5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you approve `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
-6. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
+6. After the first release, run the check `version bumped` again on each open pull request. Before the first tag, it accepted an unchanged version.
+7. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
 
 WARNING: A version on crates.io is permanent. You can yank it, but you cannot replace it.
 

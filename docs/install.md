@@ -15,19 +15,19 @@ brew install nixrajput/tap/keepwake
 Debian 12 or newer, Ubuntu 22.04 or newer, and systems based on them, with the apt repository of nixrajput. This needs `curl` (`sudo apt-get install curl`):
 
 ```sh
-sudo install -d -m 755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/nixrajput.asc https://raw.githubusercontent.com/nixrajput/keepwake/main/release/apt-key.asc
-sudo chmod 644 /etc/apt/keyrings/nixrajput.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nixrajput.asc] https://nixrajput.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/nixrajput.list
-sudo apt-get update
+sudo install -d -m 755 /etc/apt/keyrings &&
+sudo curl -fsSLo /etc/apt/keyrings/nixrajput.asc https://raw.githubusercontent.com/nixrajput/keepwake/main/release/apt-key.asc &&
+sudo chmod 644 /etc/apt/keyrings/nixrajput.asc &&
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nixrajput.asc] https://nixrajput.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/nixrajput.list &&
+sudo apt-get update &&
 sudo apt-get install keepwake
 ```
 
 Or without the repository, from one downloaded file. You then get no updates:
 
 ```sh
-file=keepwake_$(dpkg --print-architecture).deb
-curl -fLO "https://github.com/nixrajput/keepwake/releases/latest/download/$file"
+file=keepwake_$(dpkg --print-architecture).deb &&
+curl -fLO "https://github.com/nixrajput/keepwake/releases/latest/download/$file" &&
 sudo apt-get install "./$file"
 ```
 
@@ -112,8 +112,8 @@ You need:
 - Git and a linker. macOS: `xcode-select --install`. Ubuntu: `sudo apt install git build-essential`. Windows: [Git](https://git-scm.com/downloads/win), and the C++ build tools that rustup offers to install.
 
 ```sh
-git clone https://github.com/nixrajput/keepwake
-cd keepwake
+git clone https://github.com/nixrajput/keepwake &&
+cd keepwake &&
 cargo build --release --locked
 ```
 
@@ -125,6 +125,8 @@ Your terminal does not find them there yet. Run this in the folder `keepwake`. I
 export PATH="$PWD/target/release:$PATH"
 ```
 
+On Windows, in PowerShell:
+
 ```powershell
-$env:Path = "$PWD\target\release;$env:Path"        # Windows, in PowerShell
+$env:Path = "$PWD\target\release;$env:Path"
 ```
