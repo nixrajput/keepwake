@@ -1,4 +1,4 @@
-set -l commands start status stop completions help
+set -l commands start status stop tray completions help
 set -l no_command "not __fish_seen_subcommand_from $commands"
 
 complete -c keepwake -f
@@ -7,6 +7,7 @@ complete -c keepwake -n $no_command -l version -d 'Show the version'
 complete -c keepwake -n $no_command -a start -d 'Keep the computer awake'
 complete -c keepwake -n $no_command -a status -d 'Show the running session'
 complete -c keepwake -n $no_command -a stop -d 'Stop the running session'
+complete -c keepwake -n $no_command -a tray -d 'Open the tray app'
 complete -c keepwake -n $no_command -a completions -d 'Print completions for a shell'
 complete -c keepwake -n $no_command -a help -d 'Show help'
 

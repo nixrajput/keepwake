@@ -1,7 +1,7 @@
 # Works with bash 3.2, which macOS ships, and without the bash-completion package.
 _keepwake() {
     local current=${COMP_WORDS[COMP_CWORD]}
-    local commands="start status stop completions help"
+    local commands="start status stop tray completions help"
     local words="-h --help"
     if [ "$COMP_CWORD" -eq 1 ]; then
         words="$commands -h --help --version"
@@ -15,7 +15,7 @@ _keepwake() {
             ;;
         completions) [ "$COMP_CWORD" -eq 2 ] && words="bash zsh fish powershell -h --help" ;;
         help) words=$commands ;;
-        status | stop) ;;
+        status | stop | tray) ;;
         *) words="" ;;
         esac
     fi

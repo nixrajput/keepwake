@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `--display` also keeps the screen on, and `--lid` keeps a laptop running with the lid closed.
 - A `--lid` session stops at a battery limit or when the computer is too hot.
 - Project documents, licence, code of conduct and continuous integration.
-- The help on a terminal shows the logo.
+- `keepwake tray` opens the tray app: a menu to start and stop a session, and a settings window.
+- The logo is in the tray, the settings window, the Windows programs, the Linux menu entry and the help on a terminal.
 - `keepwake completions` prints completions for bash, zsh, fish and PowerShell.
 - Documents for the limits of each system and the use of administrator rights.

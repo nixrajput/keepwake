@@ -1,6 +1,6 @@
 use std::fmt::Display;
 use std::io::{self, Write};
-use std::process::ExitCode;
+use std::process::{Command as Process, ExitCode, Stdio};
 
 use keepwake::args::{self, Command};
 use keepwake::protocol::Status;
@@ -49,6 +49,7 @@ fn main() -> ExitCode {
         } => return start(options, background),
         Command::Status => return status(),
         Command::Stop => return stop(),
+        Command::Tray => return tray(),
         Command::Completions(shell) => say(completions::script(shell).trim_end()),
         Command::Hold(args) => {
             if let Some((code, text)) = hold_failure(session::run_detached(&args)) {
@@ -360,6 +361,42 @@ fn stop_result(
 fn not_running() -> ExitCode {
     say(NOT_RUNNING);
     ExitCode::from(EXIT_NOT_RUNNING)
+}
+
+fn tray() -> ExitCode {
+    let name = format!("keepwake-tray{}", std::env::consts::EXE_SUFFIX);
+    // The real path, because a package manager may link only `keepwake` into its bin folder.
+    let path = match std::env::current_exe().and_then(std::fs::canonicalize) {
+        Ok(exe) => exe.with_file_name(name),
+        Err(e) => {
+            return fail(
+                EXIT_ERROR,
+                format!("Cannot find the folder of keepwake: {e}."),
+            );
+        }
+    };
+    let mut command = Process::new(&path);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Its own process group, so that Ctrl+C in this terminal does not end the tray app.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    match command.spawn() {
+        Ok(_) => {
+            say("The tray app is starting.");
+            ExitCode::SUCCESS
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => fail(
+            EXIT_ERROR,
+            format!(
+                "The tray app is not installed: {} does not exist. Install keepwake-tray in that folder.",
+                path.display()
+            ),
+        ),
+        Err(e) => fail(EXIT_ERROR, format!("Cannot start {}: {e}.", path.display())),
+    }
 }
 
 #[cfg(test)]

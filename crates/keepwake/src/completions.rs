@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn every_shell_offers_every_command_and_option() {
-        assert_eq!(commands().len(), 5, "{:?}", commands());
+        assert_eq!(commands().len(), 6, "{:?}", commands());
         assert!(options().contains(&"--background") && options().contains(&"-h"));
         for shell in SHELLS {
             for word in commands().into_iter().chain(options()) {

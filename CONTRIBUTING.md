@@ -31,11 +31,25 @@ cargo test --locked
 cargo deny check   # cargo install cargo-deny --version 0.22.3 --locked
 ```
 
-CI also runs the Linux tests that need logind or a desktop service. To run them yourself on Linux, you need Docker and jq:
+Every icon file comes from `assets/logo.svg` and the drawing in `assets/make.py`. If you change one of them, make the files again. You need Python, `rsvg-convert` and ImageMagick. CI fails if a file is out of date:
 
 ```sh
+python3 assets/make.py
+python3 assets/make.py --check   # needs only Python
+```
+
+One macOS test opens a real window for about 2 seconds, so `cargo test` leaves it out and CI runs it by name. To run it yourself:
+
+```sh
+cargo test -p keepwake-tray --test window -- --ignored
+```
+
+CI also runs the Linux tests that need logind or a desktop service, and it runs the tray with a fake panel. To run them yourself on Linux, you need Docker and jq:
+
+```sh
+cargo build
 program=$(cargo test -p keepwake --lib --no-run --message-format=json | jq -r 'select(.executable != null).executable')
-bash .github/linux-services/run.sh "$program"
+bash .github/linux-services/run.sh "$program" target/debug
 ```
 
 To catch a compile error for another system before you push:
@@ -45,14 +59,14 @@ cargo check --target x86_64-unknown-linux-gnu
 cargo check --target x86_64-pc-windows-msvc
 ```
 
-A pull request that changes only documents and version numbers skips the three test systems and the Linux job. `build` still reports.
+A pull request that changes only documents skips the three test systems and the Linux job. `build` still reports.
 
 ## Workflow
 
 1. **Fork and branch.** Branch off `main` with a descriptive name (`feat/battery-limit`, `fix/linux-lid`). Do not push to `main`.
 2. **Write the test first.** Every feature and bugfix lands with a test. Bugs get a test that reproduces them before the fix. A test must not change a system power setting, and it uses a temporary state folder, never the real one.
 3. **Keep the diff surgical.** Every changed line should trace to the change you are making. No drive-by refactors, no speculative abstractions.
-4. **Bump the version.** A PR that changes more than documents raises it in `Cargo.toml`. Then run `cargo check` to update `Cargo.lock`. CI enforces it (`version bumped`).
+4. **Bump the version.** A PR that changes more than documents raises it twice in `Cargo.toml`. Then run `cargo check` to update `Cargo.lock`. CI enforces it (`version bumped`).
 5. **Update the docs.** Add a `CHANGELOG.md` line for each change that a user can see, and change the README in the same PR.
 6. **Open the PR.** Fill in the template. The PR title becomes the squash commit message on merge, so write it in Conventional Commit form (`feat: add a battery limit`) and keep it under ~50 characters.
 

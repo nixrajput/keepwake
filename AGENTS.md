@@ -11,7 +11,7 @@ Last updated: 2026-12-24
 | Area          | Detail                                                                                       |
 | ------------- | -------------------------------------------------------------------------------------------- |
 | Language      | Rust 2024 edition, the toolchain in `rust-toolchain.toml`                                    |
-| Program       | `keepwake` (command line), on the library of the same crate                                  |
+| Programs      | `keepwake` (command line) and `keepwake-tray` (tray menu and settings window), on one library |
 | Dependencies  | `deny.toml` lists the accepted licences and sources                                          |
 | Tests         | `cargo test` on a temporary state folder, plus the Linux tests that need logind or a desktop |
 | Lint / format | `cargo clippy` with warnings as errors, `cargo fmt`                                          |
@@ -20,8 +20,9 @@ Last updated: 2026-12-24
 
 - `crates/keepwake/`: the core library and the `keepwake` command line program.
 - `crates/keepwake/src/platform/`: one module per operating system. Each exports the same interface.
+- `crates/keepwake-tray/`: the tray program and its settings window.
 - `crates/keepwake/completions/`: the shell completions, written by hand.
-- `crates/keepwake/src/art.txt`: the logo for the terminal, drawn by hand.
+- `assets/`: the logo, the script that makes every icon file from it, and the Linux menu entry. `crates/keepwake/src/art.txt` is the logo for the terminal, drawn by hand.
 - `release/`: the scripts that the workflows run.
 - `docs/`: security notes.
 
@@ -32,7 +33,7 @@ Last updated: 2026-12-24
 ### Conventions
 
 - Conventional Commits through `.gitmessage`: imperative subject `<=` 50 chars, no trailing period, no `Co-Authored-By` or `Generated with` trailers.
-- A PR that changes more than documents raises the version in `Cargo.toml`. The CI gate `version bumped` enforces it.
+- A PR that changes more than documents raises the version twice in `Cargo.toml`. The CI gate `version bumped` enforces it.
 - The PR title becomes the squash commit message.
 - `main` takes changes through pull requests only.
 - Markdown prose is never hard-wrapped: one line per paragraph and per list item.
@@ -57,7 +58,9 @@ Last updated: 2026-12-24
 ### Things that will bite you
 
 - **An installer never creates `%ProgramData%\keepwake`**, because the lid guard sets the access rules of that folder.
+- **The version lives in two places in `Cargo.toml`.** `release/version.sh` fails if the two packages differ.
 - **A new command or option needs the four completion files** in `crates/keepwake/completions/`. A test fails until they have it.
+- **An icon file is made, not drawn.** Change `assets/logo.svg` or `assets/make.py`, then run `python3 assets/make.py`. CI fails if you edit a made file.
 - **`.github/code-changed.sh` skips the heavy CI jobs for documents.** If the build or a test starts to read a Markdown file, remove it from that list.
 - **`build` and `version bumped` are the required checks.** Do not rename these jobs.
 - **The `text=auto eol=lf` line in `.gitattributes` is needed.** Windows line endings break the shell scripts and the completions.

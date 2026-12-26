@@ -17,6 +17,7 @@ body:
       description: Which part of keepwake does this relate to?
       options:
         - Command line
+        - Tray menu or settings window
         - Lid closed, battery and heat
         - macOS
         - Linux

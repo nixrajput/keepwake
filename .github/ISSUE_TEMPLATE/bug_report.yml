@@ -21,6 +21,7 @@ body:
         - The computer stayed awake after a session ended
         - Lid closed (--lid)
         - Command line
+        - Tray menu or settings window
         - Settings file
         - Other
     validations:
