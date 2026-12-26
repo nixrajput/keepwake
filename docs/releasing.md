@@ -26,15 +26,15 @@ WARNING: A tag runs the `release.yml` of its own commit. The checks and the appr
 
 | Setting | What it does |
 | --- | --- |
-| Ruleset for all tags | Only an administrator can create, change or delete a tag. |
+| Ruleset for tags `v*` | While this ruleset is active, nobody can change or delete a release tag, not even an administrator. Everybody with write access can create one. |
 | Environments with a reviewer | The signing keys, the package tokens and the crates.io token are given out only after an approval. |
 | Immutable releases | Nobody can change the files or the tag of a published release. |
 | Trusted publishing only | crates.io accepts new versions only from this workflow and its environment. |
 
 What this means if a token is stolen:
 
-- **A token of a CI job:** it cannot create a tag or approve anything. The approvals guard the signing, the GitHub release and the package channels.
-- **A token of the owner:** the approvals do not protect the GitHub release. The token passes the ruleset as administrator. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
+- **A token of a CI job:** it cannot approve anything. Only the job `release` can write to this repo, and a tag that a job creates starts no workflow. The approvals guard the signing, the GitHub release and the package channels.
+- **A token of the owner:** the approvals do not protect the GitHub release. The token can create a tag. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
 - **A token of the owner that can also approve** (a classic token with the `repo` scope, or a fine-grained one with "Deployments: write"): nothing of the release survives. It can approve a changed workflow, and that workflow can use the signing key or send it away. If this happens, treat the signing key as leaked.
 
 So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rotate the key and all tokens. Rotation limits how long a stolen secret works. It does not stop its use before that. Approve only a run that you started. Read the commit of the tag before you approve.
@@ -44,7 +44,7 @@ So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rota
 Do the settings of GitHub in the browser. Each `gh` command in this list, also behind a link, needs the [full login](#the-full-login-for-a-short-time). After step 7, [go back to the narrow token](#the-full-login-for-a-short-time).
 
 1. Make the first signing key, as below. Commit the public key.
-2. Add a ruleset for all tags that restricts creation, update and deletion. Only the administrator role may bypass it.
+2. Add a ruleset for tags that match `v*`. It restricts update and deletion, and nobody may bypass it.
 3. Turn on "Enable release immutability" in the settings of the repo.
 4. Create `nixrajput/homebrew-tap`, `nixrajput/scoop-bucket` and `nixrajput/apt`, public, each with a README. All tools of nixrajput share them. The last one needs the branch `master` and GitHub Pages:
 
@@ -230,18 +230,21 @@ Do this once a year, in month 10 or 11.
    git push origin vX.Y.Z
    ```
 
+   WARNING: A pushed tag is permanent. If it names the wrong commit, make a release with a higher version.
+
    If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
 
 5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you approve `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
-6. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
+6. After the first release, run the check `version bumped` again on each open pull request. Before the first tag, it accepted an unchanged version.
+7. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
 
 WARNING: A version on crates.io is permanent. You can yank it, but you cannot replace it.
 
 ## The Debian package
 
-The job `package` runs `release/deb.sh` for the two Linux archives. It makes `keepwake_amd64.deb` and `keepwake_arm64.deb` from the programs in them. The names hold no version, so the commands in the README always get the latest release.
+The job `package` runs `release/deb.sh` for the two Linux archives. It makes `keepwake_amd64.deb` and `keepwake_arm64.deb` from the programs in them. The names hold no version, so the commands in [install.md](install.md#debian-and-ubuntu) always get the latest release.
 
-- **Oldest systems:** the script reads the needed glibc from the programs. The build runner has glibc 2.35, so the package installs on Ubuntu 22.04, Debian 12 and newer. If you change the runner, correct the README.
+- **Oldest systems:** the script reads the needed glibc from the programs. The build runner has glibc 2.35, so the package installs on Ubuntu 22.04, Debian 12 and newer. If you change the runner, correct [install.md](install.md).
 - **Libraries:** the script fails if a program needs a library that it does not know. Add the package of that library to `Depends` then. If the tray loads a new library at run time, add its package to `Recommends`. The script cannot find those.
 - **Test:** `release/test-deb.sh` runs in CI. It needs Linux.
 
@@ -300,7 +303,7 @@ CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg
 To change the key:
 
 1. Follow the steps above with `bash release/new-apt-key.sh --replace | pbcopy`.
-2. In the same pull request, write in `CHANGELOG.md` that users of apt must fetch the new key, with the two commands from the README. Until they do, their `apt-get update` fails.
+2. In the same pull request, write in `CHANGELOG.md` that users of apt must fetch the new key, with the two commands from [install.md](install.md#debian-and-ubuntu). Until they do, their `apt-get update` fails.
 3. Make a release on the day of the merge. New users get the new key from that moment, but the index still has the old signature.
 4. Before you approve the job `apt`, [start the apt repository again](#start-the-apt-repository-again). Otherwise the job stops, because the new key did not sign the old index. If it stopped already, do this step and run the job again.
 
@@ -316,7 +319,7 @@ If the key leaked, change it at once. Then do steps 2, 3 and 6 of [If the signin
 - a formula that builds from source. The formula of this tap installs finished programs, so write a new one
 - a working `livecheck`
 
-When the formula is accepted, change the command in the README, and decide what happens to the tap.
+When the formula is accepted, change the command in the README and in [install.md](install.md), and decide what happens to the tap.
 
 ## winget
 

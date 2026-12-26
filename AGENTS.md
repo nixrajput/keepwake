@@ -6,7 +6,7 @@ Last updated: 2026-12-24
 
 ## Project
 
-**keepwake** keeps a computer awake while its owner is away, on macOS, Linux and Windows. The [release page](https://github.com/nixrajput/keepwake/releases) shows what is released. [README.md](README.md) describes the behaviour.
+**keepwake** keeps a computer awake while its owner is away, on macOS, Linux and Windows. The [release page](https://github.com/nixrajput/keepwake/releases) shows what is released. [README.md](README.md) and `docs/` describe the behaviour. The README stays short, and the details go to `docs/`.
 
 | Area          | Detail                                                                                       |
 | ------------- | -------------------------------------------------------------------------------------------- |
@@ -34,7 +34,7 @@ Last updated: 2026-12-24
 ### Conventions
 
 - Conventional Commits through `.gitmessage`: imperative subject `<=` 50 chars, no trailing period, no `Co-Authored-By` or `Generated with` trailers.
-- A PR that changes more than documents raises the version: twice in `Cargo.toml`, once in `dist.toml`. The CI gate `version bumped` enforces it.
+- A PR that changes more than documents raises the version: twice in `Cargo.toml`, once in `dist.toml`. Until the first `v*` tag exists, the version can also stay the same. The CI gate `version bumped` enforces it.
 - The PR title becomes the squash commit message.
 - `main` takes changes through pull requests only.
 - Markdown prose is never hard-wrapped: one line per paragraph and per list item.

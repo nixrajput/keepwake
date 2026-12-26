@@ -28,7 +28,7 @@ dist build --artifacts=global --tag="$tag" --output-format=json >dist-manifest.j
 jq -er .announcement_github_body dist-manifest.json >package-manifests/release-notes.md
 cat >>package-manifests/release-notes.md <<'NOTES'
 
-[Commands for Debian, Ubuntu, Scoop and Cargo, and how to remove keepwake](https://github.com/nixrajput/keepwake#install)
+[Commands for Debian, Ubuntu, Scoop and Cargo, and how to remove keepwake](https://github.com/nixrajput/keepwake/blob/main/docs/install.md)
 
 [How to verify a download](https://github.com/nixrajput/keepwake/blob/main/docs/security.md#verify-a-release)
 NOTES
