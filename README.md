@@ -73,7 +73,7 @@ keepwake is a free, open-source tool that keeps a computer awake while you are a
 
 **keepwake is new.** While the [release page](https://github.com/nixrajput/keepwake/releases) is empty, nothing is released, and you can only [build from source](#build-from-source).
 
-This page describes how keepwake is designed to behave. It is not a statement that each part is tested on every system. Closing a lid is not tested on a real laptop yet, on any system.
+This page describes how keepwake is designed to behave. It is not a statement that each part is tested on every system. A closed lid and a real sleep were tested by hand on one Mac. They are not tested on a real Windows or Linux laptop yet.
 
 ## Before and after
 
