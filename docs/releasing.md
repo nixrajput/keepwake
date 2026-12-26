@@ -230,6 +230,8 @@ Do this once a year, in month 10 or 11.
    git push origin vX.Y.Z
    ```
 
+   If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
+
 5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you approve `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
 6. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
 
@@ -272,7 +274,7 @@ git commit -m "chore: start the repository again" &&
 git push
 ```
 
-If `git commit` says "nothing to commit", both folders are gone already, and you are done.
+If `git commit` says "nothing to commit", both folders are gone already, and you are done. If only the push fails, stay in the folder `nixrajput-apt`, check the last commit with `git show --stat` and run only `git push` again.
 
 ### The key of the apt repository
 
