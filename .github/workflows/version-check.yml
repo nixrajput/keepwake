@@ -1,6 +1,6 @@
 name: Version Check
 
-# A PR must bump the workspace version in Cargo.toml, unless it changes only documents.
+# A PR must bump the workspace version in Cargo.toml, unless it changes only documents or nothing is released yet.
 on:
   pull_request:
     branches: [main]
