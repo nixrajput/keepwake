@@ -1,0 +1,28 @@
+/target
+
+# Editor and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local agent state
+.superpowers/
+.claude/settings.local.json
+
+# Secrets and local databases.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+*.db
+*.db-*
+*.sqlite*

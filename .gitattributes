@@ -1,0 +1,9 @@
+# Git for Windows would add CRLF, which breaks the shell scripts and the completions.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.res binary
+*.icns binary
+*.webp binary

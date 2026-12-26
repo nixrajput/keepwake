@@ -1,0 +1,91 @@
+name: Bug Report
+description: File a bug report for keepwake
+title: "[Bug]: "
+labels: ["bug"]
+assignees: ["nixrajput"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to fill out this bug report.
+        Before submitting, please check the [existing issues](https://github.com/nixrajput/keepwake/issues) to avoid duplicates, and the [limits of each system](https://github.com/nixrajput/keepwake#limits).
+        Report a security problem in private instead, as [SECURITY.md](https://github.com/nixrajput/keepwake/blob/main/SECURITY.md) describes.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      description: Which part of keepwake is affected?
+      options:
+        - The computer slept during a session
+        - The computer stayed awake after a session ended
+        - Lid closed (--lid)
+        - Command line
+        - Settings file
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly. What did you see, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact command, and what you did during the session.
+      placeholder: |
+        1. `keepwake start 2h --background`
+        2. ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: keepwake version
+      description: Output of `keepwake --version`.
+      placeholder: "e.g. 0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: System version and computer
+      description: For Linux, also the distribution and desktop. For a lid or sleep problem, the computer model.
+      placeholder: "e.g. Ubuntu 26.04, GNOME, ThinkPad T14"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output and error messages
+      description: Paste the output. Formatted as code.
+      render: shell
+
+  - type: checkboxes
+    id: conduct
+    attributes:
+      label: Code of Conduct
+      description: By submitting this issue you agree to follow our [Code of Conduct](https://github.com/nixrajput/keepwake/blob/main/CODE_OF_CONDUCT.md).
+      options:
+        - label: I agree to follow this project's Code of Conduct
+          required: true
