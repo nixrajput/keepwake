@@ -37,6 +37,8 @@ python3 bench/gate.py bench/results/macos-* --os macos
 
 Give one folder per system and suite.
 
+The published results are in `bench/published/`, and [`docs/benchmarks.md`](../docs/benchmarks.md) describes them.
+
 ## What the gate refuses
 
 - A binary that `bench.py` did not build (`--keepwake` and `--tray` are for trying the suite).

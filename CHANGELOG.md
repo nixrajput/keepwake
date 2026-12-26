@@ -19,3 +19,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `cargo binstall` installs both programs from the release archives, without a build.
 - An install guide for each system, with the commands to update and remove.
 - Documents for the limits of each system, the use of administrator rights and the check of a download.
+- Benchmarks for macOS, with their raw data.
