@@ -38,13 +38,17 @@
 - [Overview](#overview)
 - [Before and after](#before-and-after)
 - [Quick start](#quick-start)
+  - [Install](#install)
+  - [Update and remove](#update-and-remove)
   - [Prerequisites](#prerequisites)
   - [Build from source](#build-from-source)
   - [Keep the computer awake](#keep-the-computer-awake)
+  - [Warnings of the system](#warnings-of-the-system)
 - [Commands](#commands)
 - [Shell completions](#shell-completions)
 - [Settings](#settings)
 - [Limits](#limits)
+  - [Differences between the systems](#differences-between-the-systems)
   - [Lid closed](#lid-closed)
   - [macOS](#macos)
   - [Linux](#linux)
@@ -67,7 +71,7 @@ keepwake is a free, open-source tool that keeps a computer awake while you are a
 - Every session has an end: a time, a duration or a process. There is no unlimited mode.
 - A session runs in the foreground or in the background.
 
-**keepwake is new.** Nothing is released yet, so you can only [build from source](#build-from-source).
+**keepwake is new.** While the [release page](https://github.com/nixrajput/keepwake/releases) is empty, nothing is released, and you can only [build from source](#build-from-source).
 
 This page describes how keepwake is designed to behave. It is not a statement that each part is tested on every system. Closing a lid is not tested on a real laptop yet, on any system.
 
@@ -84,19 +88,106 @@ systemd-inhibit --what=sleep:idle sleep 2h
 powercfg /change standby-timeout-ac 0
 ```
 
-With keepwake, the command is the same on all three, and the session ends:
+With keepwake, the command is the same on all three, and the session ends. The second command also works with the lid closed, within the [limits](#lid-closed):
 
 ```sh
 keepwake start 2h
-keepwake start 2h --lid    # also with the lid closed, see the limits
+keepwake start 2h --lid
 ```
 
 ## Quick start
 
+### Install
+
+**These commands work from the first release on.** While the [release page](https://github.com/nixrajput/keepwake/releases) is empty, only the [build from source](#build-from-source) works.
+
+**macOS**, with [Homebrew](https://brew.sh):
+
+```sh
+brew install nixrajput/tap/keepwake
+```
+
+**Debian 12 or newer, Ubuntu 22.04 or newer**, and systems based on them, with the apt repository of nixrajput. This needs `curl` (`sudo apt-get install curl`):
+
+```sh
+sudo install -d -m 755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/nixrajput.asc https://raw.githubusercontent.com/nixrajput/keepwake/main/release/apt-key.asc
+sudo chmod 644 /etc/apt/keyrings/nixrajput.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nixrajput.asc] https://nixrajput.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/nixrajput.list
+sudo apt-get update
+sudo apt-get install keepwake
+```
+
+Or without the repository, from one downloaded file. You then get no updates:
+
+```sh
+file=keepwake_$(dpkg --print-architecture).deb
+curl -fLO "https://github.com/nixrajput/keepwake/releases/latest/download/$file"
+sudo apt-get install "./$file"
+```
+
+**Other Linux systems with glibc 2.35 or newer:** use the Homebrew command above, or the script below.
+
+**Windows**, with [Scoop](https://scoop.sh). Scoop needs Git to add a bucket:
+
+```powershell
+scoop bucket add nixrajput https://github.com/nixrajput/scoop-bucket
+scoop install nixrajput/keepwake
+```
+
+**Without a package manager**, a script puts both programs in `~/.local/bin`. On macOS and Linux:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nixrajput/keepwake/releases/latest/download/keepwake-installer.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/nixrajput/keepwake/releases/latest/download/keepwake-installer.ps1 | iex"
+```
+
+**With Rust 1.100 or newer**, on every system. Cargo builds both programs, so it also needs the linker from the [prerequisites](#prerequisites):
+
+```sh
+cargo install --locked keepwake keepwake-tray
+```
+
+Or without a build, with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall). It downloads the finished programs of the release:
+
+```sh
+cargo binstall keepwake keepwake-tray
+```
+
+The files are for 64-bit processors: Intel, AMD and ARM on macOS and Linux, Intel and AMD on Windows. Your system may show [a warning](#warnings-of-the-system). You can [check a download](https://github.com/nixrajput/keepwake/blob/main/docs/security.md#verify-a-release) before you install it.
+
+### Update and remove
+
+First run `keepwake stop` and select "Quit" in the tray menu, so that nothing of keepwake stays active. Remove keepwake before you install it in another way. Otherwise an older copy, for example in `~/.local/bin`, can run in place of the new one.
+
+| Installed with | Update | Remove |
+| --- | --- | --- |
+| Homebrew | `brew upgrade keepwake` | `brew uninstall keepwake` |
+| apt repository | `sudo apt-get update`, then `sudo apt-get install keepwake` | `sudo apt-get remove keepwake`. If you have no other tool from this repository, also run `sudo rm /etc/apt/sources.list.d/nixrajput.list /etc/apt/keyrings/nixrajput.asc` |
+| `.deb` file | Run the install commands again. | `sudo apt-get remove keepwake` |
+| Scoop | `scoop update keepwake` | `scoop uninstall keepwake` |
+| Script | Run the script again. | Delete `keepwake` and `keepwake-tray` from `~/.local/bin`. |
+| Cargo | Run the install command again. | `cargo uninstall keepwake keepwake-tray` |
+
+These files stay after a removal. Delete them yourself if you do not need them:
+
+- your [settings file](#settings)
+- the session folder: `/var/tmp/keepwake-<user id>` on Linux, `%LOCALAPPDATA%\keepwake` on Windows. On macOS, it is the folder of the settings file
+- the folder of the lid setting, if you used `--lid`: `/private/var/db/keepwake` on macOS, `%ProgramData%\keepwake` on Windows
+- a line with `keepwake/env.sh` in your shell files, if you used the script on macOS or Linux. Delete it before you delete the folder `~/.config/keepwake`.
+
+The key of the apt repository changes at least every 2 years, and the [changelog](https://github.com/nixrajput/keepwake/blob/main/CHANGELOG.md) names each change. If `apt-get update` then reports a wrong or expired signature, run the `curl` command for the key and the `chmod` command again. Never take a key from the apt repository itself.
+
 ### Prerequisites
 
+You need these only to build from source.
+
 - [rustup](https://rustup.rs). It installs the Rust version that this repo pins.
-- macOS, Linux with systemd-logind, or Windows.
 - Git and a linker. macOS: `xcode-select --install`. Ubuntu: `sudo apt install git build-essential`. Windows: [Git](https://git-scm.com/downloads/win), and the C++ build tools that rustup offers to install.
 
 ### Build from source
@@ -109,10 +200,10 @@ cargo build --release --locked
 
 The two programs are then in `target/release`. Keep them in the same folder, because each one starts the other.
 
-Your terminal does not find them there yet. Run this in the folder `keepwake`. It applies to this terminal only:
+Your terminal does not find them there yet. Run this in the folder `keepwake`. It applies to this terminal only. On macOS and Linux:
 
 ```sh
-export PATH="$PWD/target/release:$PATH"            # macOS and Linux
+export PATH="$PWD/target/release:$PATH"
 ```
 
 ```powershell
@@ -121,20 +212,37 @@ $env:Path = "$PWD\target\release;$env:Path"        # Windows, in PowerShell
 
 ### Keep the computer awake
 
+This session runs in the background until 2 hours have passed:
+
 ```sh
-keepwake start 2h --background       # until 2 hours have passed
+keepwake start 2h --background
 keepwake status
 keepwake stop
 ```
 
-Other ways to start. One session runs at a time, so end one before you start the next:
+One session runs at a time, so end one before you start the next. Without `--background`, the session keeps the terminal, and Ctrl+C ends it earlier:
 
 ```sh
-keepwake start 2h                    # keeps the terminal, Ctrl+C ends it earlier
+keepwake start 2h
 keepwake start --until 6:30pm --display
-keepwake start --while 4242          # until a process exits, put its id in place of 4242
 keepwake start 8h --lid --background
 ```
+
+To stay awake until a process exits, put its id in place of 4242:
+
+```sh
+keepwake start --while 4242
+```
+
+### Warnings of the system
+
+The programs have no Apple or Microsoft certificate, so your system may warn about them. Before you allow a program, [check the download](https://github.com/nixrajput/keepwake/blob/main/docs/security.md#verify-a-release).
+
+| System | What you may see | What you can do |
+| --- | --- | --- |
+| macOS | "Apple could not verify" when you open a file that a browser downloaded | Use the install script or Homebrew. Or run `xattr -d com.apple.quarantine keepwake keepwake-tray` in the folder of the programs. |
+| Windows | "Windows protected your PC" (SmartScreen) | Select "More info", then "Run anyway". |
+| Windows 11 with Smart App Control | The program does not start | Nothing for keepwake alone. Smart App Control has no exception for one program. |
 
 ## Commands
 
@@ -180,7 +288,7 @@ Options of `start`:
 
 ## Shell completions
 
-`keepwake completions <shell>` prints a script. `keepwake` must be on your `PATH`.
+`keepwake completions <shell>` prints a script. `keepwake` must be on your `PATH`. The `.deb` package also installs the completions. fish loads them by itself. bash loads them only if the package `bash-completion` is installed and active, and zsh only if your `~/.zshrc` runs `compinit`. Otherwise, use the table.
 
 | Shell | How to load it |
 | --- | --- |
@@ -246,12 +354,13 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 - `start`, `status` and `stop` find the same session from a desktop, SSH, cron, `su` and `sudo -u`. Its folder is `/var/tmp/keepwake-<user id>`. If another user made a folder with that name first, keepwake refuses to start and says so.
 - A session that runs with a private `/var/tmp`, such as a service with `PrivateTmp=yes` or a login with `pam_namespace`, is found only from inside that service or login.
 - keepwake also asks the desktop to stay awake. If no desktop service runs at the start, or the desktop drops the request, `status` says so in a `desktop:` line. Until the desktop has the request, it can put the computer to sleep or turn off the screen. keepwake asks again when the service starts, or within about a minute after the desktop session itself starts.
+- `--while <name>` does not find a program with a name of more than 15 characters if it was started through a link to a program with another name. Use the process id then.
 - `--display` needs a desktop that offers a screen saver or session service. Without one, `start` fails.
 - On Linux, the computer can still go to sleep during a session if you, or a program that runs as you, ask for it: systemd 255, for example, ignores keepwake's sleep lock for requests from the same user.
 - The tray menu can show that a session still runs up to a minute after it hangs, if the menu is open for more than 11 minutes, or if the desktop does not tell keepwake that the menu opened.
 - A desktop can handle the lid itself. `--lid` may then have no effect.
 
-The application menu shows keepwake after you copy two files. Run this in the folder `assets/linux` of your clone.
+The `.deb` package adds keepwake to the application menu. With another way to install, copy two files from the Linux archive of the release. In a clone, they are in `assets/linux`.
 
 ```sh
 install -Dm644 keepwake.desktop ~/.local/share/applications/keepwake.desktop

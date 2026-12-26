@@ -21,6 +21,7 @@ version = "6.8.0"
 TOML
 printf '[package]\nname = "keepwake"\nversion = "0.1.0"\n\n[dependencies]\nlibc = "0.2"\n' >crates/keepwake/Cargo.toml
 printf '[[package]]\nname = "%s"\nversion = "%s"\n\n' keepwake 0.1.0 keepwake-tray 0.1.0 libc 0.2.191 >Cargo.lock
+printf '[package]\nversion = "0.1.0" # as in Cargo.toml\nlicense = "MIT"\n\n[dist]\nversion = "0.1.0"\n' >dist.toml
 echo text >README.md
 echo code >main.rs
 git add . && git commit -qm base
@@ -42,7 +43,8 @@ check() {
 }
 own='s/0\.1\.0/0.2.0/'
 check false "a document" README.md 's/text/more/'
-check true "a new version of keepwake" Cargo.toml "$own" crates/keepwake/Cargo.toml "$own" Cargo.lock "$own" README.md 's/text/more/'
+check true "a new version of keepwake" Cargo.toml "$own" crates/keepwake/Cargo.toml "$own" Cargo.lock "$own" \
+    dist.toml "2$own" README.md 's/text/more/'
 check true "a source file" main.rs 's/code/more/'
 check true "a new version of a dependency in Cargo.lock" Cargo.lock 's/0\.2\.191/0.2.192/'
 check true "both versions in Cargo.lock" Cargo.lock "$own;s/0\\.2\\.191/0.2.192/"
@@ -51,5 +53,7 @@ check true "only the package version" Cargo.toml '2s/0\.1\.0/0.2.0/'
 check true "only the pin of keepwake" Cargo.toml 's/"=0\.1\.0"/"=0.2.0"/'
 check true "a new source of keepwake" Cargo.toml 's/path = "crates/path = "other/'
 check true "a new version of a dependency in one line" crates/keepwake/Cargo.toml 's/"0\.2"/"0.3"/'
+check true "another value in dist.toml" dist.toml 's/MIT/ISC/'
+check true "a version in another section of dist.toml" dist.toml "6$own"
 [ "$(bash "$script" push main)" = code=true ] || { echo "FAILED: a push must always count as code." >&2 && exit 1; }
 echo "Only documents skip the heavy jobs."

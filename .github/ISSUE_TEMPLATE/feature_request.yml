@@ -22,6 +22,7 @@ body:
         - macOS
         - Linux
         - Windows
+        - Install and releases
         - Docs
         - Other
     validations:

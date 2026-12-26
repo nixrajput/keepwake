@@ -1,0 +1,32 @@
+name: Put files
+description: Uploads a folder for a later job, and says how that job recognises it.
+inputs:
+  name:
+    description: Name of the artifact
+    required: true
+  path:
+    description: The folder
+    required: true
+outputs:
+  id:
+    description: The id of this upload. A name can be taken over by another job, an id cannot.
+    value: ${{ steps.upload.outputs.artifact-id }}
+  digest:
+    description: The value that get-files expects
+    value: ${{ steps.digest.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - id: digest
+      shell: bash
+      env:
+        FOLDER: ${{ inputs.path }}
+      run: |
+        digest=$(bash release/digest.sh "$FOLDER")
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+    - id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: error

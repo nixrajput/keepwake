@@ -1,0 +1,13 @@
+# One package for both programs, because `keepwake tray` starts the keepwake-tray beside it.
+[package]
+name = "keepwake"
+version = "0.1.0" # the same as in Cargo.toml
+description = "Keep the computer awake for a set time"
+repository = "https://github.com/nixrajput/keepwake"
+homepage = "https://github.com/nixrajput/keepwake"
+license = "MIT"
+binaries = ["keepwake", "keepwake-tray"]
+build-command = ["sh", "release/build.sh"]
+
+[dist]
+include = ["THIRD-PARTY-LICENSES.txt", "RUST-LIBRARY-LICENSES.html"]
