@@ -3,19 +3,21 @@
 A tag `vX.Y.Z` on `main` starts [release.yml](../.github/workflows/release.yml). It tests, builds, signs and publishes.
 
 ```text
-verify -> tokens, test, crates-verify, 5 builds, sbom -> package -> sign -> attest -> release -> homebrew, scoop, apt, crates
+verify -> test, crates-verify, 5 builds, sbom -> package
+       -> [approval 1] tokens, sign -> attest -> release
+       -> [approval 2] homebrew, scoop, apt, crates
 ```
 
 | Job | Secret or right |
 | --- | --- |
-| `tokens` | the three package tokens and `APT_SIGNING_KEY`, environment `release-packages`, waits for approval |
-| `sign` | `KEEPWAKE_SIGNING_KEY`, environment `release-signing`, waits for approval |
+| `tokens` | the three package tokens and `APT_SIGNING_KEY`, environment `release-packages`, approval 1 |
+| `sign` | `KEEPWAKE_SIGNING_KEY`, environment `release-signing`, approval 1 |
 | `attest` | OpenID token, to write attestations |
-| `release` | may write to this repo, environment `github-release`, waits for approval |
-| `homebrew` | `HOMEBREW_TAP_GITHUB_TOKEN`, environment `release-packages`, waits for approval |
-| `scoop` | `SCOOP_TAP_GITHUB_TOKEN`, environment `release-packages`, waits for approval |
-| `apt` | `APT_REPO_GITHUB_TOKEN` and `APT_SIGNING_KEY`, environment `release-packages`, waits for approval |
-| `crates` | OpenID token, environment `crates-io`, waits for approval. crates.io returns a token that lasts minutes |
+| `release` | may write to this repo, environment `github-release`, no approval |
+| `homebrew` | `HOMEBREW_TAP_GITHUB_TOKEN`, environment `release-packages`, approval 2 |
+| `scoop` | `SCOOP_TAP_GITHUB_TOKEN`, environment `release-packages`, approval 2 |
+| `apt` | `APT_REPO_GITHUB_TOKEN` and `APT_SIGNING_KEY`, environment `release-packages`, approval 2 |
+| `crates` | OpenID token, environment `crates-io`, approval 2. crates.io returns a token that lasts minutes |
 | all others | read this repo, no secret |
 
 Each job takes the files of an earlier job by id and digest. There is one build job per target, and the job `package` accepts only the one archive that belongs to it. So a build of one target cannot change the archive of another.
@@ -33,8 +35,8 @@ WARNING: A tag runs the `release.yml` of its own commit. The checks and the appr
 
 What this means if a token is stolen:
 
-- **A token of a CI job:** it cannot approve anything. Only the job `release` can write to this repo, and a tag that a job creates starts no workflow. The approvals guard the signing, the GitHub release and the package channels.
-- **A token of the owner:** the approvals do not protect the GitHub release. The token can create a tag. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
+- **A token of a CI job:** it cannot approve anything. Only the job `release` can write to this repo, and a tag that a job creates starts no workflow. The approvals guard the signing and the package channels.
+- **A token of the owner:** the approvals do not protect the GitHub release. So the job `release` needs none. The token can create a tag. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
 - **A token of the owner that can also approve** (a classic token with the `repo` scope, or a fine-grained one with "Deployments: write"): nothing of the release survives. It can approve a changed workflow, and that workflow can use the signing key or send it away. If this happens, treat the signing key as leaked.
 
 So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rotate the key and all tokens. Rotation limits how long a stolen secret works. It does not stop its use before that. Approve only a run that you started. Read the commit of the tag before you approve.
@@ -54,7 +56,7 @@ Do the settings of GitHub in the browser. Each `gh` command in this list, also b
 
 5. Create the environments `release-signing`, `github-release`, `release-packages` and `crates-io`. For each one:
    - Limit it to tags that match `v*`.
-   - Add yourself as a required reviewer.
+   - Add yourself as a required reviewer, except in `github-release`. It holds no secret.
    - Turn off "Allow administrators to bypass configured protection rules".
 6. Store the private key in `release-signing`, as below.
 7. Make the three package tokens, as in [Tokens](#tokens). Store them in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
@@ -234,7 +236,9 @@ Do this once a year, in month 10 or 11.
 
    If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
 
-5. On the page of the run, approve `tokens`, `sign`, `release`, then `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you approve `crates`. If `tokens` fails, replace the token that it names and run the failed job again.
+5. On the page of the run, approve two times. Each time, select every environment that waits:
+   - When all tests and builds are green: `release-packages` and `release-signing`, for `tokens` and `sign`. Check the commit of the tag first: the GitHub release follows without another approval, and nobody can change it. If `tokens` fails, nothing is published. Replace the token that it names and run the failed job again.
+   - After the GitHub release: `release-packages` and `crates-io`, for `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you select `crates-io`.
 6. After the first release, run the check `version bumped` again on each open pull request. Before the first tag, it accepted an unchanged version.
 7. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
 

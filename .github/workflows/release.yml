@@ -58,9 +58,10 @@ jobs:
           REHEARSAL: ${{ github.event_name != 'push' }}
         run: bash release/check-apt-key.sh || [ "$REHEARSAL" = true ]
 
-  # Before anything is published, so that an expired token cannot leave half a release.
+  # Before anything is published, so that an expired token cannot leave half a release. It starts together
+  # with `sign`, so one approval covers both.
   tokens:
-    needs: verify
+    needs: [verify, test, package, crates-verify]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -315,7 +316,7 @@ jobs:
 
   # The only job that can read the private key. The environment asks the owner first.
   sign:
-    needs: [tokens, test, package, crates-verify]
+    needs: [test, package, crates-verify]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -352,7 +353,7 @@ jobs:
           path: release-files
 
   attest:
-    needs: sign
+    needs: [tokens, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
