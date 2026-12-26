@@ -353,7 +353,7 @@ jobs:
           path: release-files
 
   attest:
-    needs: sign
+    needs: [tokens, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -374,7 +374,7 @@ jobs:
           subject-path: files/*
 
   release:
-    needs: [verify, package, tokens, sign, attest]
+    needs: [verify, package, sign, attest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: github-release

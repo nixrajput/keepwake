@@ -237,7 +237,7 @@ Do this once a year, in month 10 or 11.
    If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
 
 5. On the page of the run, approve two times. Each time, select every environment that waits:
-   - When all tests and builds are green: `release-packages` and `release-signing`, for `tokens` and `sign`. The GitHub release follows without another approval. If `tokens` fails, nothing is published. Replace the token that it names and run the failed job again.
+   - When all tests and builds are green: `release-packages` and `release-signing`, for `tokens` and `sign`. Check the commit of the tag first: the GitHub release follows without another approval, and nobody can change it. If `tokens` fails, nothing is published. Replace the token that it names and run the failed job again.
    - After the GitHub release: `release-packages` and `crates-io`, for `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you select `crates-io`.
 6. After the first release, run the check `version bumped` again on each open pull request. Before the first tag, it accepted an unchanged version.
 7. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
