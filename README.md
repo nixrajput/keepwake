@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <sub>keepwake calls the operating system directly and wraps no other keep-awake program.</sub>
+  <sub>keepwake calls the operating system directly and wraps no other keep-awake program. <a href="https://github.com/nixrajput/keepwake/blob/main/docs/benchmarks.md">Benchmarks</a> for macOS are published with their raw data.</sub>
 </p>
 
 <p align="center">
@@ -37,6 +37,7 @@
 - [Overview](#overview)
 - [Before and after](#before-and-after)
 - [Quick start](#quick-start)
+  - [Prerequisites](#prerequisites)
   - [Install](#install)
   - [Keep the computer awake](#keep-the-computer-awake)
 - [Commands](#commands)
@@ -79,6 +80,10 @@ keepwake start 2h
 ```
 
 ## Quick start
+
+### Prerequisites
+
+A 64-bit computer: Intel, AMD or ARM on macOS and Linux, Intel or AMD on Windows. Linux also needs glibc 2.35 or newer and systemd-logind.
 
 ### Install
 
@@ -146,7 +151,7 @@ CAUTION: a closed laptop cools badly. Do not put it in a bag while a `--lid` ses
 
 - **After a power cut or a crash of the system, the lid setting stays changed** on macOS and Windows. Run `keepwake stop` to restore it.
 - **macOS:** `--lid` needs administrator rights.
-- **Linux:** keepwake needs systemd-logind. Over SSH, a normal user needs a rule from an administrator. GNOME shows the tray icon only with the AppIndicator extension.
+- **Linux:** over SSH, a normal user needs a rule from an administrator. GNOME shows the tray icon only with the AppIndicator extension.
 - **Windows:** on battery, a laptop with Modern Standby can still sleep during a session. The heat stop is only a last resort.
 
 [All limits](https://github.com/nixrajput/keepwake/blob/main/docs/limits.md) explains these and the smaller ones for each system.
