@@ -6,7 +6,7 @@ Last updated: 2026-12-24
 
 ## Project
 
-**keepwake** keeps a computer awake while its owner is away, on macOS, Linux and Windows. The [release page](https://github.com/nixrajput/keepwake/releases) shows what is released. [README.md](README.md) describes the behaviour.
+**keepwake** keeps a computer awake while its owner is away, on macOS, Linux and Windows. The [release page](https://github.com/nixrajput/keepwake/releases) shows what is released. [README.md](README.md) and `docs/` describe the behaviour. The README stays short, and the details go to `docs/`.
 
 | Area          | Detail                                                                                       |
 | ------------- | -------------------------------------------------------------------------------------------- |

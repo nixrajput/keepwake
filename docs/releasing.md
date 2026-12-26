@@ -239,9 +239,9 @@ WARNING: A version on crates.io is permanent. You can yank it, but you cannot re
 
 ## The Debian package
 
-The job `package` runs `release/deb.sh` for the two Linux archives. It makes `keepwake_amd64.deb` and `keepwake_arm64.deb` from the programs in them. The names hold no version, so the commands in the README always get the latest release.
+The job `package` runs `release/deb.sh` for the two Linux archives. It makes `keepwake_amd64.deb` and `keepwake_arm64.deb` from the programs in them. The names hold no version, so the commands in [install.md](install.md#debian-and-ubuntu) always get the latest release.
 
-- **Oldest systems:** the script reads the needed glibc from the programs. The build runner has glibc 2.35, so the package installs on Ubuntu 22.04, Debian 12 and newer. If you change the runner, correct the README.
+- **Oldest systems:** the script reads the needed glibc from the programs. The build runner has glibc 2.35, so the package installs on Ubuntu 22.04, Debian 12 and newer. If you change the runner, correct [install.md](install.md).
 - **Libraries:** the script fails if a program needs a library that it does not know. Add the package of that library to `Depends` then. If the tray loads a new library at run time, add its package to `Recommends`. The script cannot find those.
 - **Test:** `release/test-deb.sh` runs in CI. It needs Linux.
 
@@ -300,7 +300,7 @@ CAUTION: turn off a clipboard manager first. `release/new-apt-key.sh` needs `gpg
 To change the key:
 
 1. Follow the steps above with `bash release/new-apt-key.sh --replace | pbcopy`.
-2. In the same pull request, write in `CHANGELOG.md` that users of apt must fetch the new key, with the two commands from the README. Until they do, their `apt-get update` fails.
+2. In the same pull request, write in `CHANGELOG.md` that users of apt must fetch the new key, with the two commands from [install.md](install.md#debian-and-ubuntu). Until they do, their `apt-get update` fails.
 3. Make a release on the day of the merge. New users get the new key from that moment, but the index still has the old signature.
 4. Before you approve the job `apt`, [start the apt repository again](#start-the-apt-repository-again). Otherwise the job stops, because the new key did not sign the old index. If it stopped already, do this step and run the job again.
 
@@ -316,7 +316,7 @@ If the key leaked, change it at once. Then do steps 2, 3 and 6 of [If the signin
 - a formula that builds from source. The formula of this tap installs finished programs, so write a new one
 - a working `livecheck`
 
-When the formula is accepted, change the command in the README, and decide what happens to the tap.
+When the formula is accepted, change the command in the README and in [install.md](install.md), and decide what happens to the tap.
 
 ## winget
 

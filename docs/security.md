@@ -40,8 +40,6 @@ To avoid the risk, do not use `--lid`, or keep the program in a folder that only
 
 ## Verify a release
 
-If the folder `release/keys` is not in the repo, nothing is released yet, and there is nothing to check.
-
 The programs are not signed with an Apple or Microsoft certificate. Each release has three other proofs:
 
 | File or record | What it proves |
