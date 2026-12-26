@@ -434,15 +434,19 @@ class MainTest(unittest.TestCase):
         for s in bench.STOP_SIGNALS:  # main installs its own handlers
             self.addCleanup(signal.signal, s, signal.getsignal(s))
 
-    def run_main(self, *extra, during=lambda: None, building=lambda: None, head=lambda: "abc"):
+    def run_main(self, *extra, suite="cli", during=lambda: None, building=lambda: None, head=lambda: "abc"):
         out = self.root / f"out-{time.monotonic_ns()}"
         patched(self, bench, ROOT=self.root, load_per_cpu=lambda: 0.0, build_probe=lambda folder: ["probe"],
                 build=lambda: building() or {"keepwake": self.binary}, refuse_running_session=lambda program: None,
                 refuse_running_tray=lambda: None)
         patched(self, bench.install, installed=lambda root: f"pins of {root}")
-        patched(self, bench.Bench, cli=lambda _: during())
+
+        def run(b):
+            self.mem_runs = b.args.mem_runs
+            during()
+        patched(self, bench.Bench, cli=run, tray=run)
         patched(self, gate, head=head)
-        argv = ["bench.py", "cli", "--tools", str(self.root), "--out", str(out), *extra]
+        argv = ["bench.py", suite, "--tools", str(self.root), "--out", str(out), *extra]
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
             bench.main()
@@ -455,6 +459,14 @@ class MainTest(unittest.TestCase):
                 self.assertEqual((meta["build"], meta["dirty"], meta.get("complete")), (want, "0", "1"))
                 self.assertEqual(meta["sha256_keepwake"], bench.sha256(self.binary))
                 self.assertEqual(meta["pins"], f"pins of {self.root}")
+
+    def test_the_memory_runs_are_the_minimum_of_the_suite(self):
+        tray = ("--tray", str(self.binary))
+        for suite, extra, want in (("cli", (), 3), ("tray", tray, 30), ("cli", ("--mem-runs", "5"), 5),
+                                   ("tray", (*tray, "--mem-runs", "5"), 5)):
+            with self.subTest(suite=suite, want=want):
+                self.run_main(*extra, suite=suite)
+                self.assertEqual(self.mem_runs, want)
 
     def test_the_run_is_in_its_job_before_it_measures(self):
         order = []

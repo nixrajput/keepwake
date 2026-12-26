@@ -42,8 +42,8 @@ def run_dir(root, suite, os_name="macos", keepwake=10, meta=None, values=None, d
             samples["kill9_leaked", tool] = [0] * 10
             samples["kill9_orphans", tool] = [0] * 10
     else:
-        samples["tray_mem_kb", "keepwake-tray"] = [keepwake] * 3
-        samples["tray_mem_kb", gate.TRAY_RIVAL[os_name]] = [20] * 3
+        samples["tray_mem_kb", "keepwake-tray"] = [keepwake] * gate.MIN_SAMPLES["tray_mem_kb"]
+        samples["tray_mem_kb", gate.TRAY_RIVAL[os_name]] = [20] * gate.MIN_SAMPLES["tray_mem_kb"]
     samples.update(values or {})
     rows = [("meta", k, v) for k, v in header.items() if v is not None]
     rows += [(m, t, v) for (m, t), got in samples.items() if (m, t) not in drop for v in got]
@@ -126,8 +126,9 @@ class GateTest(unittest.TestCase):
                 value = 0 if line == KILL9 else 10
                 self.expect([line], "NO DATA", why=f"{tool} {metric} has {count} samples, needs {count + 1}",
                             cli={"values": {(metric, tool): [value] * count}})
-        self.expect([TRAY], "NO DATA", why="has 2 samples, needs 3",
-                    tray={"values": {("tray_mem_kb", "keepwake-tray"): [10] * 2}})
+        need = gate.MIN_SAMPLES["tray_mem_kb"]
+        self.expect([TRAY], "NO DATA", why=f"has {need - 1} samples, needs {need}",
+                    tray={"values": {("tray_mem_kb", "keepwake-tray"): [10] * (need - 1)}})
         self.expect([WAKEUPS, CSW], "NO DATA", why="idle window was 599 s", cli={"meta": {"idle_secs": 599}})
 
     def test_impossible_values_never_pass(self):

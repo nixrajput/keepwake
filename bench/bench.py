@@ -835,10 +835,12 @@ def main():
     parser.add_argument("--out", type=Path, help="results folder (default: bench/results/<system>-<suite>-<time>)")
     parser.add_argument("--runs", type=int, default=gate.MIN_SAMPLES["active_ms"])
     parser.add_argument("--kill-runs", type=int, default=gate.MIN_SAMPLES["kill9_leaked"])
-    parser.add_argument("--mem-runs", type=int, default=gate.MIN_SAMPLES["mem_kb"])
+    parser.add_argument("--mem-runs", type=int)
     parser.add_argument("--idle-secs", type=int, default=gate.MIN_IDLE_SECS)
     parser.add_argument("--idle-windows", type=int, default=gate.MIN_SAMPLES["idle_wakeups"])
     args = parser.parse_args()
+    if args.mem_runs is None:
+        args.mem_runs = gate.MIN_SAMPLES["mem_kb" if args.suite == "cli" else "tray_mem_kb"]
     option = "keepwake" if args.suite == "cli" else "tray"
     subject = getattr(args, option)
     if subject and not Path(subject).is_file():

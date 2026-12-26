@@ -22,7 +22,7 @@ TRAY_RIVAL = {"macos": "keepingyouawake", "linux": "caffeine-ng", "windows": "po
 # The name of the kill -9 runs against a session started with -b.
 BACKGROUND = "keepwake -b"
 KEEPWAKE_ARGS = "start 1h"
-MIN_SAMPLES = {"active_ms": 30, "mem_kb": 3, "tray_mem_kb": 3, "idle_wakeups": 3, "idle_csw": 3,
+MIN_SAMPLES = {"active_ms": 30, "mem_kb": 3, "tray_mem_kb": 30, "idle_wakeups": 3, "idle_csw": 3,
                "kill9_leaked": 10, "kill9_orphans": 10}
 MIN_IDLE_SECS = 600
 # Load per CPU (1-minute average). A busy machine hides idle wakeups, so it gives no result.
