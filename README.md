@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <sub>keepwake calls the operating system directly and wraps no other keep-awake program. There is no published benchmark yet, so this page makes no speed or memory claim.</sub>
+  <sub>keepwake calls the operating system directly and wraps no other keep-awake program. <a href="https://github.com/nixrajput/keepwake/blob/main/docs/benchmarks.md">Benchmarks</a> for macOS are published with their raw data. Linux and Windows are not measured yet.</sub>
 </p>
 
 <p align="center">
@@ -423,7 +423,7 @@ Only `--lid` on macOS does. On Linux, an administrator must add a rule before a 
 No. It has no network code and does not update itself.
 
 **Is it lighter or faster than other tools?**
-This page makes no such claim until a benchmark has run and its raw data is published.
+On macOS, the command line needs less memory and starts sooner than keepalive and wakepy, and it is about equal to keepawake-rs. Apple's `caffeinate` is smaller and starts sooner. The tray app needs about as much memory as KeepingYouAwake. The [benchmarks](https://github.com/nixrajput/keepwake/blob/main/docs/benchmarks.md) have the numbers. Linux and Windows are not measured yet.
 
 **Is this keepawake?**
 No. keepwake is not related to keepawake, or to any other project with a similar name.

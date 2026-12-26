@@ -89,6 +89,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends apt-utils gpg gpg-agent gpgv
           bash release/test-apt.sh
+      - name: Test the benchmark suite
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libsystemd-dev # bench/probe.c needs it
+          python3 -m unittest discover bench
       - name: Test with logind, desktop services and the tray
         timeout-minutes: 20
         run: |

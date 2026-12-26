@@ -1,0 +1,64 @@
+{
+  "keepawake-rs": {
+    "version": "0.6.1"
+  },
+  "keepalive": {
+    "version": "2.0.1",
+    "macos-arm64": {
+      "url": "https://github.com/stigoleg/keep-alive/releases/download/v2.0.1/keepalive_2.0.1_darwin_universal.tar.gz",
+      "sha256": "5f82da506bdf7e0f750d633d6966413c7d45ba8dab2c43154c42829e9aadda61"
+    },
+    "macos-x86_64": {
+      "url": "https://github.com/stigoleg/keep-alive/releases/download/v2.0.1/keepalive_2.0.1_darwin_universal.tar.gz",
+      "sha256": "5f82da506bdf7e0f750d633d6966413c7d45ba8dab2c43154c42829e9aadda61"
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/stigoleg/keep-alive/releases/download/v2.0.1/keepalive_2.0.1_linux_amd64.tar.gz",
+      "sha256": "debf1ccad04f706db8aade536276dce8968e112a13eadef8f6ed4513fdebe1f5"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/stigoleg/keep-alive/releases/download/v2.0.1/keepalive_2.0.1_linux_arm64.tar.gz",
+      "sha256": "24f1076ae63026f3092eb44756e8b07e8ee574589bb24d6b60e61a69c029c749"
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/stigoleg/keep-alive/releases/download/v2.0.1/keepalive_2.0.1_windows_amd64.zip",
+      "sha256": "5fc8439361af98e502bc17b84811b4662fb3a0227f26de01ad4fc5728b84a8c0"
+    },
+    "windows-arm64": {
+      "url": "https://github.com/stigoleg/keep-alive/releases/download/v2.0.1/keepalive_2.0.1_windows_arm64.zip",
+      "sha256": "5ce8258a769d2e18056eb6961b43640a64956f8f788d371e213910385cf421e5"
+    }
+  },
+  "wakepy": {
+    "version": "1.0.0",
+    "sha256": "d5497640791517982cf66d894c502e9fa5133dc75c4a45d3b18a3495d1cf8afb"
+  },
+  "jeepney": {
+    "version": "0.9.0",
+    "sha256": "97e5714520c16fc0a45695e5365a2e11b81ea79bba796e26f9f1d178cb182683"
+  },
+  "keepingyouawake": {
+    "version": "1.6.8",
+    "url": "https://github.com/newmarcel/KeepingYouAwake/releases/download/1.6.8/KeepingYouAwake-1.6.8.zip",
+    "sha256": "8001a149b4490c008fdac19898bce9902d516c4aa6412a7eb0f9a37443b15c6b"
+  },
+  "caffeine-ng": {
+    "version": "4.3.2",
+    "url": "https://codeberg.org/WhyNotHugo/caffeine-ng/archive/v4.3.2.tar.gz",
+    "sha256": "2b3bb3795f53b991a35db085c6468594c832addbec65fd2e1e23796eee6e05ce"
+  },
+  "powertoys-awake": {
+    "version": "0.103.3551.0",
+    "windows-x86_64": {
+      "url": "https://github.com/microsoft/PowerToys/releases/download/v0.103.3551/PowerToysSetup-0.103.3551.0-x64.exe",
+      "sha256": "6ec94b191a316722beb02034fb001b7b6e1304cb77ddfceac946708e9336149e"
+    },
+    "windows-arm64": {
+      "url": "https://github.com/microsoft/PowerToys/releases/download/v0.103.3551/PowerToysSetup-0.103.3551.0-arm64.exe",
+      "sha256": "445c98bfda4b3196cfc21942bc1c1cbc75a9b265b57df2b044f02e83fd9e155d"
+    }
+  },
+  "wix": {
+    "version": "5.0.2"
+  }
+}
