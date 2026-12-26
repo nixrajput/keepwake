@@ -41,6 +41,10 @@ jobs:
           fi
 
           echo "base=$base  pr=$pr"
+          if [ "$pr" = "$base" ] && [ -z "$(git tag --list 'v[0-9]*')" ]; then
+            echo "Nothing is released yet, so the version of the first release can stay."
+            exit 0
+          fi
           if [ "$pr" = "$base" ] && [ "$(bash .github/code-changed.sh pull_request "$BASE_REF")" = code=false ]; then
             echo "This PR changes only documents, so it needs no new version."
             exit 0

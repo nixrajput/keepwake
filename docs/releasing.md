@@ -274,7 +274,7 @@ git commit -m "chore: start the repository again" &&
 git push
 ```
 
-If `git commit` says "nothing to commit", both folders are gone already, and you are done. If only the push fails, stay in the folder `nixrajput-apt`, check the last commit with `git show --stat` and run only `git push` again.
+If `git commit` says "nothing to commit", both folders are gone already, and you are done. If only the push fails, stay in the folder `nixrajput-apt`, check the last commit with `git show --stat` and run only `git push` again. If GitHub refuses the push because of a newer commit, look at that commit, delete the folder `nixrajput-apt` and start the block again.
 
 ### The key of the apt repository
 

@@ -51,6 +51,7 @@ else
     echo "$sha  $archive" | shasum -a 256 -c -
 fi
 case $archive in
-*.zip) unzip -q "$archive" ;;
+# Only Windows has a zip. The bash there has no unzip, but the tar of Windows reads zip files.
+*.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$archive" ;;
 *) tar -xf "$archive" --strip-components 1 ;;
 esac
