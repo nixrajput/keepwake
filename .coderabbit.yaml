@@ -1,3 +1,5 @@
+# Everything that is not set here comes from the CodeRabbit web settings.
+inheritance: true
 # The licence texts of other projects, copied verbatim for the release archives.
 reviews:
   path_filters:
