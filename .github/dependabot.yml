@@ -7,10 +7,12 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
     groups:
       crates:
+        patterns: ["*"]
         update-types: [minor, patch]
       crates-security:
         applies-to: security-updates
@@ -21,10 +23,12 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
     groups:
       toolchain:
+        patterns: ["*"]
         update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /.github/linux-services
@@ -32,10 +36,12 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
     groups:
       docker:
+        patterns: ["*"]
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     # `/` covers only the workflows, so each folder of an own action is named too.
@@ -47,10 +53,12 @@ updates:
       interval: quarterly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
     groups:
       actions:
+        patterns: ["*"]
         update-types: [minor, patch]
       actions-security:
         applies-to: security-updates
