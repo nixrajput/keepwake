@@ -56,4 +56,10 @@ check true "a new version of a dependency in one line" crates/keepwake/Cargo.tom
 check true "another value in dist.toml" dist.toml 's/MIT/ISC/'
 check true "a version in another section of dist.toml" dist.toml "6$own"
 [ "$(bash "$script" push main)" = code=true ] || { echo "FAILED: a push must always count as code." >&2 && exit 1; }
+
+git checkout -q --detach refs/remotes/origin/main
+echo more >>main.rs
+git commit -qam change
+git tag origin/main
+[ "$(bash "$script" pull_request main)" = code=true ] || { echo "FAILED: a tag named origin/main hides a change." >&2 && exit 1; }
 echo "Only documents skip the heavy jobs."

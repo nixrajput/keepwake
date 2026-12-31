@@ -38,7 +38,7 @@ jobs:
           version=$(bash release/version.sh .)
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       # This finds mistakes. It cannot stop a person who may push a tag with a changed workflow.
-      # docs/releasing.md says what does, and what does not.
+      # docs/releasing.md says what does, and what does not. A tag named `origin/main` would win over the short name.
       - name: Check the tag and the changelog
         if: github.event_name == 'push'
         env:
@@ -46,7 +46,7 @@ jobs:
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ "$GITHUB_REF_NAME" = "$TAG" ] || fail "The tag is $GITHUB_REF_NAME, but Cargo.toml has $TAG."
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "The commit of $TAG is not on main."
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || fail "The commit of $TAG is not on main."
           grep -qF "## [${TAG#v}]" CHANGELOG.md || fail "CHANGELOG.md has no section [${TAG#v}]."
       # A rehearsal shows a problem with the key and continues.
       - name: Check the signing key
@@ -58,8 +58,8 @@ jobs:
           REHEARSAL: ${{ github.event_name != 'push' }}
         run: bash release/check-apt-key.sh || [ "$REHEARSAL" = true ]
 
-  # Before anything is published, so that an expired token cannot leave half a release. It starts together
-  # with `sign`, so one approval covers both.
+  # Before anything is published, so that a missing right of the release app cannot leave half a release.
+  # It starts together with `sign`, so one approval covers both. Each later job makes its own token.
   tokens:
     needs: [verify, test, package, crates-verify]
     if: github.event_name == 'push'
@@ -72,17 +72,53 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the token of the Homebrew tap
+      # Here, because the error of the next step would not name the secret.
+      - name: Check that the key and the client ID of the app are stored
         env:
-          TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          CLIENT_ID: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RELEASES_APP_PRIVATE_KEY != '' }}
+        run: |
+          fail() { echo "::error::The environment release-packages has no $1. See docs/releasing.md, 'The release app'."; exit 1; }
+          [ -n "$CLIENT_ID" ] || fail "variable RELEASES_APP_CLIENT_ID"
+          [ "$HAS_KEY" = true ] || fail "secret RELEASES_APP_PRIVATE_KEY"
+      - name: Make a token for the Homebrew tap
+        id: homebrew
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: homebrew-tap
+          permission-contents: write
+      - name: Check the token for the Homebrew tap
+        env:
+          TOKEN: ${{ steps.homebrew.outputs.token }}
         run: bash release/check-token.sh nixrajput/homebrew-tap
-      - name: Check the token of the Scoop bucket
+      - name: Make a token for the Scoop bucket
+        id: scoop
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: scoop-bucket
+          permission-contents: write
+      - name: Check the token for the Scoop bucket
         env:
-          TOKEN: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
+          TOKEN: ${{ steps.scoop.outputs.token }}
         run: bash release/check-token.sh nixrajput/scoop-bucket
-      - name: Check the token of the apt repository
+      - name: Make a token for the apt repository
+        id: apt
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: apt
+          permission-contents: write
+      - name: Check the token for the apt repository
         env:
-          TOKEN: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+          TOKEN: ${{ steps.apt.outputs.token }}
         run: bash release/check-token.sh nixrajput/apt
       - name: Check the private key of the apt repository
         env:
@@ -421,10 +457,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Make a token for the Homebrew tap
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: homebrew-tap
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nixrajput/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          token: ${{ steps.app.outputs.token }}
           persist-credentials: true # the push below needs it
           path: tap
       - uses: ./.github/actions/get-files
@@ -459,10 +504,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Make a token for the Scoop bucket
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: scoop-bucket
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nixrajput/scoop-bucket
-          token: ${{ secrets.SCOOP_TAP_GITHUB_TOKEN }}
+          token: ${{ steps.app.outputs.token }}
           persist-credentials: true # the push below needs it
           path: bucket
       - uses: ./.github/actions/get-files
@@ -495,11 +549,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Make a token for the apt repository
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASES_APP_PRIVATE_KEY }}
+          owner: nixrajput
+          repositories: apt
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nixrajput/apt
           ref: master
-          token: ${{ secrets.APT_REPO_GITHUB_TOKEN }}
+          token: ${{ steps.app.outputs.token }}
           persist-credentials: true # the push below needs it
           path: apt
       - uses: ./.github/actions/get-files

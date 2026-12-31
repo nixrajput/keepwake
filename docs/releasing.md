@@ -10,13 +10,13 @@ verify -> test, crates-verify, 5 builds, sbom -> package
 
 | Job | Secret or right |
 | --- | --- |
-| `tokens` | the three package tokens and `APT_SIGNING_KEY`, environment `release-packages`, approval 1 |
+| `tokens` | `RELEASES_APP_PRIVATE_KEY` and `APT_SIGNING_KEY`, environment `release-packages`, approval 1 |
 | `sign` | `KEEPWAKE_SIGNING_KEY`, environment `release-signing`, approval 1 |
 | `attest` | OpenID token, to write attestations |
 | `release` | may write to this repo, environment `github-release`, no approval |
-| `homebrew` | `HOMEBREW_TAP_GITHUB_TOKEN`, environment `release-packages`, approval 2 |
-| `scoop` | `SCOOP_TAP_GITHUB_TOKEN`, environment `release-packages`, approval 2 |
-| `apt` | `APT_REPO_GITHUB_TOKEN` and `APT_SIGNING_KEY`, environment `release-packages`, approval 2 |
+| `homebrew` | `RELEASES_APP_PRIVATE_KEY`, environment `release-packages`, approval 2 |
+| `scoop` | `RELEASES_APP_PRIVATE_KEY`, environment `release-packages`, approval 2 |
+| `apt` | `RELEASES_APP_PRIVATE_KEY` and `APT_SIGNING_KEY`, environment `release-packages`, approval 2 |
 | `crates` | OpenID token, environment `crates-io`, approval 2. crates.io returns a token that lasts minutes |
 | all others | read this repo, no secret |
 
@@ -29,17 +29,19 @@ WARNING: A tag runs the `release.yml` of its own commit. The checks and the appr
 | Setting | What it does |
 | --- | --- |
 | Ruleset for tags `v*` | While this ruleset is active, nobody can change or delete a release tag, not even an administrator. Everybody with write access can create one. |
-| Environments with a reviewer | The signing keys, the package tokens and the crates.io token are given out only after an approval. |
+| Environments with a reviewer | The signing keys, the key of the [release app](#the-release-app) and the crates.io token are given out only after an approval. |
 | Immutable releases | Nobody can change the files or the tag of a published release. |
 | Trusted publishing only | crates.io accepts new versions only from this workflow and its environment. |
 
-What this means if a token is stolen:
+What this means if a token or the key of the release app is stolen:
 
 - **A token of a CI job:** it cannot approve anything. Only the job `release` can write to this repo, and a tag that a job creates starts no workflow. The approvals guard the signing and the package channels.
+- **A token of the release app:** it can change the files of one package repo. It lives for one hour at most, and it ends earlier when its job ends.
+- **The key of the release app:** the approvals do not help. With the key, a thief can make tokens for all three package repos on any computer. The key does not expire by itself, so it works until you delete it. The personal tokens that it replaced ended after 90 days at most, and each one worked for one repo. No signature protects the formula and the Scoop manifest, so a false version reaches users. apt refuses a false package, as [security.md](security.md#with-apt) says. The key cannot change this repo, a GitHub release or crates.io. [Act at once](#if-the-key-of-the-release-app-is-stolen).
 - **A token of the owner:** the approvals do not protect the GitHub release. So the job `release` needs none. The token can create a tag. It can publish a GitHub release with its own files, also with a valid GitHub attestation. The false release has no valid `SHA512SUMS.sig`, if the user checks it with a copy of the public key from before the theft.
-- **A token of the owner that can also approve** (a classic token with the `repo` scope, or a fine-grained one with "Deployments: write"): nothing of the release survives. It can approve a changed workflow, and that workflow can use the signing key or send it away. If this happens, treat the signing key as leaked.
+- **A token of the owner that can also approve** (a classic token with the `repo` scope, or a fine-grained one with "Deployments: write"): nothing of the release survives. It can approve a changed workflow, and that workflow can use the signing key or send it away. If this happens, treat the signing key, the key of the apt repository and the key of the release app as leaked.
 
-So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rotate the key and all tokens. Rotation limits how long a stolen secret works. It does not stop its use before that. Approve only a run that you started. Read the commit of the tag before you approve.
+So use a [narrow token for daily work](#a-narrow-token-for-daily-work), and rotate the keys and all tokens. Rotation limits how long a stolen secret works. It does not stop its use before that. Approve only a run that you started. Read the commit of the tag before you approve.
 
 ## Set up once
 
@@ -59,7 +61,7 @@ Do the settings of GitHub in the browser. Each `gh` command in this list, also b
    - Add yourself as a required reviewer, except in `github-release`. It holds no secret.
    - Turn off "Allow administrators to bypass configured protection rules".
 6. Store the private key in `release-signing`, as below.
-7. Make the three package tokens, as in [Tokens](#tokens). Store them in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
+7. [Make the release app](#make-the-release-app) and store its key and its client ID in `release-packages`. Then [make and store the key of the apt repository](#the-key-of-the-apt-repository).
 8. Publish both packages to crates.io by hand once, during the first release. Wait until its job `release` has finished, and do this before you approve `crates`. Publish from the tag. Each `&&` stops the block if a command fails, so it cannot publish another commit:
 
    ```sh
@@ -85,27 +87,52 @@ Do the settings of GitHub in the browser. Each `gh` command in this list, also b
 
 | Token | Exact permission | Longest life | Where |
 | --- | --- | --- | --- |
-| `HOMEBREW_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/homebrew-tap`, "Contents: read and write" | 90 days | environment `release-packages` |
-| `SCOOP_TAP_GITHUB_TOKEN` | fine-grained, only `nixrajput/scoop-bucket`, "Contents: read and write" | 90 days | environment `release-packages` |
-| `APT_REPO_GITHUB_TOKEN` | fine-grained, only `nixrajput/apt`, "Contents: read and write" | 90 days | environment `release-packages` |
+| `RELEASES_APP_PRIVATE_KEY` | makes tokens of the [release app](#the-release-app) for the three package repos, "Contents: read and write" | no end. Change it once a year | environment `release-packages`, here and in `nixrajput/siphon` |
+| token of the release app | only one package repo, "Contents: read and write" | 1 hour, or until its job ends | the jobs `tokens`, `homebrew`, `scoop` and `apt` make their own |
 | `GITHUB_TOKEN` | each job in `release.yml` names its own rights | one job | GitHub makes it |
 | crates.io | trusted publishing, nothing is stored | 30 minutes | crates.io makes it |
 
-GitHub adds "Metadata: read" to each fine-grained token. Give nothing else.
+GitHub adds "Metadata: read" to the release app. Give nothing else.
 
-All tools of nixrajput share the tap, the Scoop bucket and the apt repository. So each of the three tokens can change the packages of every tool in its repo, not only of keepwake. If one is stolen, check every file in that repo.
+All tools of nixrajput share the tap, the Scoop bucket and the apt repository. So a token of the release app can change the packages of every tool in its repo, not only of keepwake. If one is stolen, check every file in that repo.
 
 The job `homebrew` changes only `Formula/keepwake.rb`, and the job `scoop` only `keepwake.json` in the root of the bucket. Never make a folder `bucket` in that repo: Scoop then reads only that folder, and the other tools vanish. If another tool changes the same repo at the same moment, GitHub refuses the push and the job fails. A job never forces a push. Run the failed job again: it then starts from the new state of the repo. If a newer release is already in the tap or the Scoop bucket, the job of an older release stops and changes nothing.
 
-The job `tokens` runs before anything is published. It fails if a token is missing, expired, valid for more than 90 days, not fine-grained, or not able to push. It warns in the last 14 days.
+The job `tokens` runs before anything is published. It makes a token for each of the three package repos and asks GitHub if the token can push. It fails if the key or the client ID is missing, if GitHub gives no token, or if a token cannot push. It pushes nothing, so it does not notice a new ruleset that refuses the push of the app.
 
-To replace a token:
+### The release app
 
-1. Take the [full login](#the-full-login-for-a-short-time).
-2. Make a new token at <https://github.com/settings/personal-access-tokens/new> with an expiry of 90 days or less.
-3. Run `gh secret set <name> --env release-packages --repo nixrajput/keepwake` and paste it.
-4. Delete the old token at <https://github.com/settings/personal-access-tokens>.
-5. If you have no other secret to store, [go back to the narrow token](#the-full-login-for-a-short-time).
+A private GitHub App of nixrajput writes to the three package repos. `keepwake` and `siphon` use the same app and the same key. So a person who can use the key in one of the two repos can change the packages of both. Do all steps below in the browser. They need no login of `gh`.
+
+#### Make the release app
+
+1. Open <https://github.com/settings/apps/new>. Turn off the webhook. Under "Repository permissions", set "Contents" to "Read and write" and nothing else. Select "Only on this account".
+2. Install the app only on `homebrew-tap`, `scoop-bucket` and `apt`.
+3. On the page of the app, select "Generate a private key". The browser saves a `.pem` file. Save its content in a password manager.
+4. Make the environment `release-packages` with its rules in both repos, before you store the key. If a workflow names an environment that does not exist, GitHub makes it without any rule.
+   - `keepwake`: step 5 of [Set up once](#set-up-once) has the rules.
+   - `siphon`: [its CONTRIBUTING.md](https://github.com/nixrajput/siphon/blob/main/CONTRIBUTING.md#the-release-app) has the rules.
+5. Open the environment at <https://github.com/nixrajput/keepwake/settings/environments> and check that its rules are there. Then do the same at <https://github.com/nixrajput/siphon/settings/environments>. In each one, add:
+   - the environment secret `RELEASES_APP_PRIVATE_KEY`: the whole content of the `.pem` file, with the lines BEGIN and END
+   - the environment variable `RELEASES_APP_CLIENT_ID`: the "Client ID" from the page of the app. It is not a secret.
+6. Delete the `.pem` file.
+
+#### Change the key of the release app
+
+Do this once a year. No job warns you, so put the date in your calendar.
+
+1. Open the app at <https://github.com/settings/apps> and select "Generate a private key". Save the content of the file in the password manager.
+2. Replace the secret `RELEASES_APP_PRIVATE_KEY` in both environments, as in step 5 of [Make the release app](#make-the-release-app). The client ID stays.
+3. Delete the old key on the page of the app. Then delete the `.pem` file. If the new key is stored wrongly, the next release stops before it publishes anything.
+
+#### If the key of the release app is stolen
+
+1. Open <https://github.com/settings/installations>, select "Configure" next to the app and suspend it. The app then has no access to the package repos. A release of `keepwake` or `siphon` stops until step 5.
+2. [Change the key](#change-the-key-of-the-release-app) now. GitHub deletes the old key only if a new one exists.
+3. Look at every commit in `homebrew-tap`, `scoop-bucket` and `apt` since the theft. Revert each one that no release made. For `apt`, also read [The apt repository](#the-apt-repository).
+4. The environment `release-packages` of this repo also holds `APT_SIGNING_KEY`. If the thief could read that environment, [change that key](#the-key-of-the-apt-repository) too.
+5. Unsuspend the app on the page of step 1.
+6. If a false package was public, publish a security advisory. Name the package, the versions and the days.
 
 ### A narrow token for daily work
 
@@ -206,11 +233,12 @@ Do this once a year, in month 10 or 11.
 1. Find the name of the leaked key in `release/keys/`. If it is the newest key, take the [full login](#the-full-login-for-a-short-time) and delete the secret: `gh secret delete KEEPWAKE_SIGNING_KEY --env release-signing --repo nixrajput/keepwake`.
 2. Revoke every token. This also ends your own logins of `gh`.
    - Classic tokens: <https://github.com/settings/tokens>
-   - Fine-grained tokens: <https://github.com/settings/personal-access-tokens>. These are the narrow token, `HOMEBREW_TAP_GITHUB_TOKEN`, `SCOOP_TAP_GITHUB_TOKEN` and `APT_REPO_GITHUB_TOKEN`.
+   - Fine-grained tokens: <https://github.com/settings/personal-access-tokens>. This is the narrow token.
    - Apps, with the browser login of `gh`: <https://github.com/settings/applications>
+   - The release app: [suspend it and change its key](#if-the-key-of-the-release-app-is-stolen)
 
    Check the SSH keys at <https://github.com/settings/keys>, and end other sessions at <https://github.com/settings/sessions>.
-3. Check all releases, tags and package versions for one that you did not make. Then make [a new narrow token](#a-narrow-token-for-daily-work) and [three new package tokens](#tokens). If `gh auth logout` fails, because its token is gone already, run `gh auth logout --no-revoke`.
+3. Check all releases, tags and package versions for one that you did not make. Then make [a new narrow token](#a-narrow-token-for-daily-work). If `gh auth logout` fails, because its token is gone already, run `gh auth logout --no-revoke`.
 4. Run `bash release/new-key.sh --leaked <name> </dev/null | pbcopy`. It marks that key as leaked.
    - If it is the newest key, the script also makes a new one, also on the day that the leaked key was made. The leaked key does not sign the new one, because a thief could do the same. Save the new private key.
    - If a newer key exists, the script makes no key, and the clipboard is empty. The newer key continues to sign. If it leaked too, run the command again with its name.
@@ -236,8 +264,8 @@ Do this once a year, in month 10 or 11.
 
    If only the push fails, the tag exists on your computer already. Check with `git show vX.Y.Z` that it names the merge commit, then run only the last command again.
 
-5. On the page of the run, approve two times. Each time, select every environment that waits:
-   - When all tests and builds are green: `release-packages` and `release-signing`, for `tokens` and `sign`. Check the commit of the tag first: the GitHub release follows without another approval, and nobody can change it. If `tokens` fails, nothing is published. Replace the token that it names and run the failed job again.
+5. On the page of the run, approve two times. Approve or reject the release soon: until then, a later release or a rehearsal waits. Each time, select every environment that waits:
+   - When all tests and builds are green: `release-packages` and `release-signing`, for `tokens` and `sign`. Check the commit of the tag first: the GitHub release follows without another approval, and nobody can change it. If `tokens` fails, nothing is published. Repair what its error names, as in [The release app](#the-release-app), and run the failed job again.
    - After the GitHub release: `release-packages` and `crates-io`, for `homebrew`, `scoop`, `apt` and `crates`. In the first release, do step 8 of [Set up once](#set-up-once) before you select `crates-io`.
 6. After the first release, run the check `version bumped` again on each open pull request. Before the first tag, it accepted an unchanged version.
 7. Verify one file as [security.md](security.md#verify-a-release) says. Then install with each package manager once.
@@ -261,7 +289,7 @@ The job `package` runs `release/deb.sh` for the two Linux archives. It makes `ke
 - **The job runs twice, or runs for an older release that is already there:** no package changes, so the job leaves the site as it is and makes no commit. If another file is wrong, it makes the site again, as below.
 - **The job fails:** the GitHub release exists already, and users of apt keep the version before it. Run the failed job again. If somebody changed the repo at the same moment, GitHub refuses the push, and the second run starts from the new state.
 - **Somebody changed the signed text of `InRelease`, a `Packages` file or a package:** the job stops before it publishes. It takes an old package only if an index with a good signature names it. If any other file is changed, missing or too much, for example `Release` or `Release.gpg`, the job makes every file again and names the first such file in a warning. One extra file gives no warning: a file in a folder `by-hash/SHA256` whose name is its own SHA-256. It stays until a release adds a package. The signed index does not name it, so apt does not ask for it. The job also does not notice an older complete state of the repo, or a repo without the folders `dists` and `pool`. It also does not notice if an index file of the version before is missing under its hash. Only a computer with a cached old index asks for that file, for about 10 minutes. A second run does not bring it back. Revert the commit that deleted it. So look at the last commits of the repo before you approve the job.
-  1. Unless you changed it yourself, treat `APT_REPO_GITHUB_TOKEN` as stolen. Delete it and make a new one, as in [Tokens](#tokens).
+  1. Unless you changed it yourself, treat the key of the release app as stolen. Do the steps in [If the key of the release app is stolen](#if-the-key-of-the-release-app-is-stolen).
   2. Revert the commits in `nixrajput/apt` that the release workflow did not make. If you cannot tell which ones, [start the repository again](#start-the-apt-repository-again).
   3. Run the failed job again.
 - **Caches:** GitHub Pages can serve the old index for about 10 minutes. The index files of the last version stay under their hash, so an old index still works.
