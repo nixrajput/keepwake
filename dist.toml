@@ -1,7 +1,7 @@
 # One package for both programs, because `keepwake tray` starts the keepwake-tray beside it.
 [package]
 name = "keepwake"
-version = "0.1.2" # the same as in Cargo.toml
+version = "0.1.3" # the same as in Cargo.toml
 description = "Keep the computer awake for a set time"
 repository = "https://github.com/nixrajput/keepwake"
 homepage = "https://github.com/nixrajput/keepwake"

@@ -6,7 +6,8 @@ code=true
 documents='.*\.md|\.github/ISSUE_TEMPLATE/.*|\.github/FUNDING\.yml|\.coderabbit\.yaml|\.gitmessage'
 
 if [ "$1" = pull_request ]; then
-    base=$(git merge-base "origin/$2" HEAD)
+    # The full name, because a tag named `origin/main` would win over the branch.
+    base=$(git merge-base "refs/remotes/origin/$2" HEAD)
     files=$(git diff --no-renames --name-only "$base" HEAD)
     others=$(grep -vxE "$documents" <<<"$files" || true)
     if [ -z "$others" ]; then code=false; fi

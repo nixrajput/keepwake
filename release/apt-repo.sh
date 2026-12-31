@@ -67,7 +67,7 @@ if [ ! -e "$old/dists" ] && [ ! -e "$old/pool" ]; then
     echo "$old has no index and no packages. The new repository starts with this version."
 else
     release=$(verify --output - "$old/dists/stable/InRelease" 2>/dev/null) ||
-        fail "$key did not sign the index of the repository. Nothing was changed. If you did not change the key, treat the token as stolen. Follow 'The apt repository' in docs/releasing.md."
+        fail "$key did not sign the index of the repository. Nothing was changed. If you did not change the key, treat the key of the release app as stolen. Follow 'The apt repository' in docs/releasing.md."
     awk '/^[^ ]/ { on = /^SHA256:/; next } on { print $1 "  " $3 }' <<<"$release" >"$GNUPGHOME/indexes"
     [ -s "$GNUPGHOME/indexes" ] || fail "The old index names no files."
     (cd "$old/dists/stable" && sha256sum --check --strict --quiet "$GNUPGHOME/indexes") || fail "An old index file was changed."
@@ -90,7 +90,7 @@ else
     } >"$GNUPGHOME/needed"
     changes=$(find_changes "$GNUPGHOME/checked" "$GNUPGHOME/needed")
     if [ -n "$changes" ]; then
-        echo "::warning::$(head -n 1 <<<"$changes") in the repository is not as a run makes it, so this run makes every file again. If nobody changed it on purpose, treat the token as stolen."
+        echo "::warning::$(head -n 1 <<<"$changes") in the repository is not as a run makes it, so this run makes every file again. If nobody changed it on purpose, treat the key of the release app as stolen."
     fi
 fi
 
