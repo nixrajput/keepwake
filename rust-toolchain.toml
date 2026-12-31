@@ -1,5 +1,5 @@
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["clippy", "rustfmt"]
 # For `cargo check --target` of Windows and Linux from any machine. For macOS, run this first:
 # rustup target add aarch64-apple-darwin
